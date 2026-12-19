@@ -108,18 +108,25 @@ The driver calls `platform_get_irq_optional(pdev, 0)` and requests only IRQ inde
 
 The corresponding mainline `qcom-wdt.yaml` accepts one or two KPSS interrupt entries, described in order as Bark then Bite. A single Bark IRQ is schema-permitted. Whether both should be described for this platform must be decided from platform-specific evidence and schema validation, not assumption.
 
-The correct GIC trigger flags are still unresolved. Do not apply `IRQ_TYPE_EDGE_RISING` solely because examples for other Qualcomm SoCs use it.
+The exact trigger flags now have MSM8953-specific patch evidence. A Nov 4, 2026 integration patch series by Jetha Chan adds `qcom,apss-wdt-msm8953` to the binding and describes the SoC watchdog with Bark SPI 3 `IRQ_TYPE_EDGE_RISING` and Bite SPI 4 `IRQ_TYPE_LEVEL_HIGH`, clocked by `sleep_clk`. This is materially stronger than borrowing flags from unrelated Qualcomm SoCs. However, the series was found in downstream patch collections rather than verified as merged into the pinned upstream commit. Treat these flags as the best-supported candidate and retain schema/build validation plus handset verification as separate gates.
 
-## 5. Candidate mainline node — not approved
+## 5. Candidate SoC-level node — pending CI
 
-A candidate node would use the KPSS compatible, register range `0x0b017000 0x1000`, the first clock (`sleep_clk`), and a 30-second timeout. Downstream evidence indicates IRQ 3 is Bark and IRQ 4 is Bite.
+The platform-specific candidate uses:
 
-Do not commit or deploy this node until:
-1. the exact pinned source commit is used and the user's two local modifications are preserved;
-2. the trigger flags are supported by MSM8953-specific evidence;
-3. the target binding schema passes;
-4. the compiled DTB is inspected for final address, clock and interrupt cells;
-5. the kernel config and driver object pass the static build audit.
+```dts
+watchdog@b017000 {
+    compatible = "qcom,apss-wdt-msm8953", "qcom,kpss-wdt";
+    reg = <0x0b017000 0x1000>;
+    interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>,
+                 <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>;
+    clocks = <&sleep_clk>;
+};
+```
+
+The exact pinned binding does not yet list `qcom,apss-wdt-msm8953`, so the compatible-enum patch is required in addition to the DTS node. The candidate is placed in the SoC-level `msm8953.dtsi`, not only the mido board file, because this is an MSM8953 APSS peripheral. The mainline driver requests IRQ index 0 for Bark; the second Bite entry is described by the binding but is not registered as a Linux ISR by this driver.
+
+Two candidate patches are stored in this repository under `patches/`. The expanded GitHub Actions workflow applies them, compiles the driver and mido DTB, validates the binding, and runs `dt-validate` for the qcom-wdt schema. These patches remain unmerged/unverified until that CI passes and the handset is tested safely.
 
 ## 6. References
 
@@ -127,7 +134,9 @@ Do not commit or deploy this node until:
 - Exact pinned source commit: https://github.com/msm8953-mainline/linux/commit/78b0b0eb78d0816d285d9e44d02cc35eba66fe40
 - Qualcomm MSM8953 Android kernel DTS: https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-baiji-4.9-pie-wear-dr/arch/arm64/boot/dts/qcom/msm8953.dtsi
 - Additional MSM8953 Android kernel DTS: https://android.googlesource.com/kernel/msm/+/f492c5d87df6daa7c010dd4d14a7f34da06d9757/arch/arm64/boot/dts/qcom/msm8953.dtsi
-- Candidate branch binding: https://github.com/msm8953-mainline/linux/blob/6.16.3/main/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
-- Candidate branch driver: https://github.com/msm8953-mainline/linux/blob/6.16.3/main/drivers/watchdog/qcom-wdt.c
+- Pinned qcom-wdt binding: https://github.com/msm8953-mainline/linux/blob/78b0b0eb78d0816d285d9e44d02cc35eba66fe40/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
+- Pinned qcom-wdt driver: https://github.com/msm8953-mainline/linux/blob/78b0b0eb78d0816d285d9e44d02cc35eba66fe40/drivers/watchdog/qcom-wdt.c
+- MSM8953-specific 2026 binding patch: https://github.com/salaman/tsv-lineage/blob/bdcca37b1f1f6f4e1cf5ce8e4cd6daca2438c352/patches/kernel/mainline/msm8953-mainline/0023-dt-bindings-watchdog-qcom-wdt-add-msm8953.patch
+- MSM8953-specific 2026 SoC-DTS patch: https://github.com/salaman/tsv-lineage/blob/bdcca37b1f1f6f4e1cf5ce8e4cd6daca2438c352/patches/kernel/mainline/msm8953-mainline/0024-arm64-dts-qcom-msm8953-add-the-APSS-watchdog.patch
 
 No claim is made that these source-level findings have been compiled or tested on the phone.
