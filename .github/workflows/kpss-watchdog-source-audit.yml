@@ -61,8 +61,12 @@ jobs:
           ./scripts/config --set-str LOCALVERSION "-mido-kpss-ci"
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
           # kernelrelease reads include/config/auto.conf, not .config.
-          # Generate the synchronized Kconfig outputs before auditing the release.
-          make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" prepare
+          # Run the Kconfig synchronization target directly; full "prepare"
+          # also builds architecture preparation artifacts that are irrelevant here.
+          make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" syncconfig
+          echo "Synchronized local-version settings:"
+          grep -E '^CONFIG_LOCALVERSION=' include/config/auto.conf
+          grep -E '^CONFIG_LOCALVERSION=' .config
           grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-ci"' include/config/auto.conf
           ! grep -qx 'CONFIG_LOCALVERSION_AUTO=y' include/config/auto.conf
           grep -qx 'CONFIG_ARCH_QCOM=y' .config
