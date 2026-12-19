@@ -139,4 +139,4 @@ Two candidate patches are stored in this repository under `patches/`. The expand
 - MSM8953-specific 2026 binding patch: https://github.com/salaman/tsv-lineage/blob/bdcca37b1f1f6f4e1cf5ce8e4cd6daca2438c352/patches/kernel/mainline/msm8953-mainline/0023-dt-bindings-watchdog-qcom-wdt-add-msm8953.patch
 - MSM8953-specific 2026 SoC-DTS patch: https://github.com/salaman/tsv-lineage/blob/bdcca37b1f1f6f4e1cf5ce8e4cd6daca2438c352/patches/kernel/mainline/msm8953-mainline/0024-arm64-dts-qcom-msm8953-add-the-APSS-watchdog.patch
 
-No claim is made that these source-level findings have been compiled or tested on the phone.
+CI run #4 compiled the exact pinned `qcom-wdt.c` as an AArch64 relocatable object and passed the existing qcom-wdt binding check. Object SHA-256: `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`. The expanded workflow that applies the MSM8953 candidate patches and builds/validates the mido DTB is queued as run #13 (`50459146119`). No watchdog reset or Bite behavior has been tested on the phone.
