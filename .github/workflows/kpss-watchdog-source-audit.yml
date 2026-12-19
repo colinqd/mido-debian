@@ -67,7 +67,7 @@ jobs:
           echo "Synchronized local-version settings:"
           grep -E '^CONFIG_LOCALVERSION=' include/config/auto.conf
           grep -E '^CONFIG_LOCALVERSION=' .config
-          grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-ci"' include/config/auto.conf
+          grep -qx 'CONFIG_LOCALVERSION=-mido-kpss-ci' include/config/auto.conf
           ! grep -qx 'CONFIG_LOCALVERSION_AUTO=y' include/config/auto.conf
           grep -qx 'CONFIG_ARCH_QCOM=y' .config
           grep -qx 'CONFIG_WATCHDOG=y' .config
