@@ -3,68 +3,133 @@
 Date: 2026-12-19
 Status: source-level analysis only; not compiled or device-validated.
 
-## 1. Kconfig selection
+## 1. Source baseline audit
 
-The upstream watchdog Kconfig nests hardware drivers under if WATCHDOG. The Qualcomm driver option is:
+Repository: https://github.com/msm8953-mainline/linux
 
-    config QCOM_WDT
-        tristate "Qualcomm watchdog"
-        depends on HAS_IOMEM
-        depends on ARCH_QCOM || COMPILE_TEST
-        select WATCHDOG_CORE
+The previously recorded commit `78b0b0eb78d0816d2859d44d02cc35eba66fe40` does not exist in this repository; GitHub's commit API returns 422 / no commit found. The repository has a `6.16.3/main` branch, whose current head resolves to:
 
-The ARM64 defconfig enables CONFIG_ARCH_QCOM=y. Therefore the correct target configuration path is to enable CONFIG_WATCHDOG=y and CONFIG_QCOM_WDT=y, then verify the resolved .config. COMPILE_TEST is not a justified workaround for this target.
+```
+867f4c8fab6754c5ad8939ec423e5fb44a88237a
+```
 
-The failed v3 config had CONFIG_WATCHDOG disabled, so it could not build qcom-wdt.o.
+This is a candidate reference because the user's running kernel is based on Linux 6.16.3. It is not yet proven to be the exact parent of the local `calicocat` source tree. The local checkout's actual HEAD must be compared before it is used as the build baseline.
 
-## 2. Why kernelrelease ended in '+'
+File blob IDs fetched from `6.16.3/main`:
 
-The reviewed upstream scripts/setlocalversion has this behavior:
+| File | Blob |
+|---|---|
+| drivers/watchdog/qcom-wdt.c | `dfaac5995c84c1f377023e6e62770c5548528a4c` |
+| arch/arm64/boot/dts/qcom/msm8953.dtsi | `fa3018da38691addb19e3c07275785d81ce194b5` |
+| arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dts | `9b6a23f3a818efd6caf2cdcd76e72b742ad172ac` |
+| Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml | `49e2b807db0bc9d3edfc93ec41ad0df0b74ed032` |
 
-- With CONFIG_LOCALVERSION_AUTO disabled, if the shell variable LOCALVERSION is unset, it invokes scm_version --short.
-- scm_version --short prints '+' when it cannot find a usable annotated/signed version tag that is an ancestor of HEAD.
-- If LOCALVERSION is set, even to an empty string, the fallback plus is not appended.
+The fetched driver at `6.16.3/main` is byte-identical by blob ID to the current repository master driver. This does not establish the contents of the user's local checkout.
 
-For the isolated build, export LOCALVERSION= (an explicitly set empty value), retain the source SCM metadata, and verify the final result with make kernelrelease. Do not edit the script, delete .git, fake tags, or weaken the isolation assertion.
+## 2. Kconfig selection
 
-## 3. MSM8953 watchdog register block and interrupts
+The upstream watchdog Kconfig nests hardware drivers under `if WATCHDOG`. The Qualcomm driver option is:
 
-Multiple Qualcomm MSM8953 downstream Android kernel trees independently show:
+```
+config QCOM_WDT
+    tristate "Qualcomm watchdog"
+    depends on HAS_IOMEM
+    depends on ARCH_QCOM || COMPILE_TEST
+    select WATCHDOG_CORE
+```
 
-    qcom,wdt@b017000 {
-        compatible = "qcom,msm-watchdog";
-        reg = <0xb017000 0x1000>;
-        reg-names = "wdt-base";
-        interrupts = <0 3 0>, <0 4 0>;
-        qcom,bark-time = <11000>;
-        qcom,pet-time = <10000>;
-        qcom,ipi-ping;
-        qcom,wakeup-enable;
-    };
+The ARM64 defconfig enables `CONFIG_ARCH_QCOM=y`. The failed v3 config had `CONFIG_WATCHDOG` disabled, so it could not build `qcom-wdt.o`.
 
-This is strong platform evidence for the watchdog base address and the IRQ ordering: 3 = Bark, 4 = Bite. It is not a direct copy target for mainline because the compatible and driver ABI differ.
+The next build must explicitly enable `CONFIG_WATCHDOG=y` and `CONFIG_QCOM_WDT=y`, then verify the resolved `.config`. Do not force `COMPILE_TEST` as a workaround.
 
-The modern mainline binding qcom-wdt.yaml describes the KPSS interrupt entries as Bark then Bite. The modern mainline qcom-wdt.c calls platform_get_irq_optional(pdev, 0) and requests only that first IRQ for watchdog_notify_pretimeout(). It does not request a second Linux Bite IRQ. Bite must therefore not be represented as a second Linux ISR path; the second specifier is retained for binding/platform description where appropriate, while the reset path remains hardware/secure side.
+## 3. Kernel release suffix
 
-The legacy MSM8953 DTS uses flags value 0. This means the legacy source does not establish an edge trigger. A modern GIC trigger type must be resolved from the platform interrupt controller behavior and device-specific evidence. Do not apply IRQ_TYPE_EDGE_RISING merely because other Qualcomm SoCs use it.
+The reviewed `scripts/setlocalversion` behavior explains the trailing plus:
 
-## 4. Candidate mainline node — not yet approved
+- With `CONFIG_LOCALVERSION_AUTO` disabled and `LOCALVERSION` unset, the script can call `scm_version --short`.
+- If no usable annotated/signed version tag is found, that path prints `+`.
+- Setting `LOCALVERSION` in the environment, even to an empty string, suppresses that fallback plus without deleting SCM metadata or bypassing the audit.
 
-The mainline node should be based on the actual pinned source's binding and clock topology. The SoC DTS currently defines a 32.768 kHz sleep_clk and a GIC interrupt parent. A candidate node would be located in the SoC or board DTS with base 0x0b017000, compatible qcom,kpss-wdt, the sleep clock, a 30-second timeout, and the two platform IRQs.
+For the isolated build, export `LOCALVERSION=` (an explicitly set empty value), retain SCM metadata, and verify the final result with `make kernelrelease`. The test release must remain distinct from the stock release.
 
-Do not commit a trigger flag or deploy this node until:
-1. the exact pinned source commit is confirmed;
-2. the target binding schema is checked;
-3. the interrupt flag mapping is validated for this MSM8953 GIC implementation;
-4. the compiled DTB is inspected to confirm the final cells.
+## 4. MSM8953 watchdog hardware and driver
 
-## 5. References
+### Platform topology
 
-- Qualcomm MSM8953 Android kernel DTS (example with IRQ 3/4): https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-baiji-4.9-pie-wear-dr/arch/arm64/boot/dts/qcom/msm8953.dtsi
-- Qualcomm MSM8953 Android kernel DTS (additional tree): https://android.googlesource.com/kernel/msm/+/f492c5d87df6daa7c010dd4d14a7f34da06d9757/arch/arm64/boot/dts/qcom/msm8953.dtsi
-- Mainline Qualcomm watchdog binding: https://github.com/torvalds/linux/blob/master/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
-- Mainline Qualcomm watchdog driver: https://github.com/torvalds/linux/blob/master/drivers/watchdog/qcom-wdt.c
-- Mainline watchdog Kconfig: https://github.com/torvalds/linux/blob/master/drivers/watchdog/Kconfig
-- Mainline kernel local version logic: https://github.com/torvalds/linux/blob/master/scripts/setlocalversion
+The candidate `6.16.3/main` SoC DTS establishes:
+
+- `interrupt-parent = <&intc>` at the SoC root.
+- GIC interrupt controller `#interrupt-cells = <3>`.
+- A fixed `sleep_clk` clock at 32768 Hz.
+- The mido board DTS currently has no watchdog node.
+
+Multiple Qualcomm MSM8953 downstream Android kernel DTS sources independently show:
+
+```dts
+qcom,wdt@b017000 {
+    compatible = "qcom,msm-watchdog";
+    reg = <0xb017000 0x1000>;
+    reg-names = "wdt-base";
+    interrupts = <0 3 0>, <0 4 0>;
+    qcom,bark-time = <11000>;
+    qcom,pet-time = <10000>;
+    qcom,ipi-ping;
+    qcom,wakeup-enable;
+};
+```
+
+This is strong evidence for the watchdog base address and IRQ ordering: 3 = Bark, 4 = Bite. Legacy flags value zero does not establish a modern GIC trigger type.
+
+### Mainline driver behavior at 6.16.3/main
+
+The exact branch driver has these KPSS register offsets:
+
+| Register | Offset |
+|---|---:|
+| WDT_RST | 0x04 |
+| WDT_EN | 0x08 |
+| WDT_STS | 0x0c |
+| WDT_BARK_TIME | 0x10 |
+| WDT_BITE_TIME | 0x14 |
+
+The enable mask is `QCOM_WDT_ENABLE BIT(0)`. Do not use the rejected local edit's BIT(1) as a Bark interrupt enable.
+
+Clock handling is `devm_clk_get_enabled(dev, NULL)`, which obtains the first clock rather than looking up a named clock. The SoC's 32768 Hz `sleep_clk` is therefore the candidate clock source.
+
+The KPSS maximum tick count is `0xFFFFF`. At 32768 Hz:
+
+```
+0xFFFFF / 32768 = 31.999969... seconds
+```
+
+The driver's default 30-second timeout is within this limit. With the default one-second pretimeout, the Bark point is 29 seconds before the Bite timeout.
+
+The driver calls `platform_get_irq_optional(pdev, 0)` and requests only IRQ index 0 for `watchdog_notify_pretimeout()`. It does not request a second Linux IRQ for Bite. Bite remains the hardware/secure reset path and must not be described as a second Linux ISR.
+
+### Binding
+
+The branch's `qcom-wdt.yaml` accepts one or two KPSS interrupt entries, described in order as Bark then Bite. A single Bark IRQ is schema-permitted. Whether both should be described for this platform must be decided from platform-specific evidence and schema validation, not assumption.
+
+The correct GIC trigger flags are still unresolved. Do not apply `IRQ_TYPE_EDGE_RISING` solely because examples for other Qualcomm SoCs use it.
+
+## 5. Candidate mainline node — not approved
+
+A candidate node would use the KPSS compatible, register range `0x0b017000 0x1000`, the first clock (`sleep_clk`), and a 30-second timeout. Downstream evidence indicates IRQ 3 is Bark and IRQ 4 is Bite.
+
+Do not commit or deploy this node until:
+1. the user's exact local source HEAD is established and reconciled with the candidate branch;
+2. the trigger flags are supported by MSM8953-specific evidence;
+3. the target binding schema passes;
+4. the compiled DTB is inspected for final address, clock and interrupt cells;
+5. the kernel config and driver object pass the static build audit.
+
+## 6. References
+
+- MSM8953 mainline repository: https://github.com/msm8953-mainline/linux
+- Candidate 6.16.3 branch commit: https://github.com/msm8953-mainline/linux/commit/867f4c8fab6754c5ad8939ec423e5fb44a88237a
+- Qualcomm MSM8953 Android kernel DTS: https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-baiji-4.9-pie-wear-dr/arch/arm64/boot/dts/qcom/msm8953.dtsi
+- Additional MSM8953 Android kernel DTS: https://android.googlesource.com/kernel/msm/+/f492c5d87df6daa7c010dd4d14a7f34da06d9757/arch/arm64/boot/dts/qcom/msm8953.dtsi
+- Candidate branch binding: https://github.com/msm8953-mainline/linux/blob/6.16.3/main/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
+- Candidate branch driver: https://github.com/msm8953-mainline/linux/blob/6.16.3/main/drivers/watchdog/qcom-wdt.c
 
 No claim is made that these source-level findings have been compiled or tested on the phone.
