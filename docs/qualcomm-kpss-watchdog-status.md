@@ -1,6 +1,6 @@
 # Qualcomm KPSS watchdog integration — audit status
 
-**Status: BLOCKED / NOT VALIDATED.**
+**Status: STATIC CI VALIDATION PASSED; FULL DEVICE BUILD AND HARDWARE VALIDATION PENDING.**
 This document records the last captured build attempt and subsequent source-level audit. It is not a claim that the hardware watchdog works.
 
 ## Target and source baseline
@@ -16,26 +16,38 @@ This document records the last captured build attempt and subsequent source-leve
 
 ## Remote CI results
 
-GitHub Actions run #4 (`50458974856`) completed successfully for the first workflow revision:
+Latest branch HEAD: `74a4b011be8559cd7379ca066c4b7aea77c8fb33`.
 
-- Exact pinned source commit fetch and verification passed.
-- `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, and `CONFIG_QCOM_WDT=y` assertions passed.
-- Kernel release was `6.16.3-g78b0b0eb78d0`, unique and with no trailing `+`, but it did not contain the configured `-mido-kpss-ci` suffix. This is a partial pass, not full release-isolation acceptance.
-- `drivers/watchdog/qcom-wdt.o` compiled as an AArch64 relocatable object; SHA-256: `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
-- Upstream qcom-wdt binding validation passed.
-
-This proves the pinned driver compiles under the tested ARM64 config and the existing binding schema validates. It does not validate the MSM8953-specific node or prove hardware behavior.
-
-The expanded workflow applies the MSM8953 binding/DTS candidate patches, compiles the driver, validates the patched binding, builds `msm8953-xiaomi-mido.dtb`, and runs `dt-validate`.
-
-Runs #42/#43 (`50542332225` / `50542337508`) passed:
-- Exact pinned source fetch and both patch applications.
-- `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, `CONFIG_QCOM_WDT=y`.
-- Synchronized local-version assertions and strict `kernelrelease=6.16.3-mido-kpss-ci`.
-- ARM64 `drivers/watchdog/qcom-wdt.o` compilation; its SHA-256 is `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
+GitHub Actions run #59 (`50542700804`) completed successfully with all steps green:
+- Exact pinned kernel source fetch and both MSM8953 candidate patch applications.
+- Resolved ARM64 Kconfig: `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, `CONFIG_QCOM_WDT=y`.
+- Synchronized local-version settings and exact kernelrelease `6.16.3-mido-kpss-ci`.
+- AArch64 `drivers/watchdog/qcom-wdt.o` compilation. SHA-256: `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
 - `dt_binding_check` for the patched Qualcomm watchdog binding.
+- Mido DTB compilation and `dt-validate` against the processed schemas.
 
-Both runs then failed before compiling the mido DTB. The workflow passed the full target path `arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dtb` to Kbuild's top-level `%.dtb` rule, which prepends `arch/arm64/boot/dts` again and generated a duplicate path. Workflow commit `bb304673fe813101d0b0a999f2627a4f980afda6` removed the duplicated full path, but basename-only would omit the `qcom/` vendor directory. Latest workflow commit `79814373e7960567d643193102d54425a4c8f86c` now invokes Kbuild with `qcom/msm8953-xiaomi-mido.dtb`, letting the top-level rule prepend `arch/arm64/boot/dts/` once. The actual output path is still used for file existence, `dt-validate`, DTS inspection and SHA-256. This target correction is awaiting CI.
+The compiled DTB SHA-256 is:
+
+```
+477018156d445634b5ed0ec19f9cf3a1fba590f02614744a18ab5491bac2194b
+```
+
+The DTB decompilation printed the following node:
+
+```dts
+watchdog@b017000 {
+    compatible = "qcom,apss-wdt-msm8953", "qcom,kpss-wdt";
+    reg = <0xb017000 0x1000>;
+    interrupts = <0x00 0x03 0x01 0x00 0x04 0x04>;
+    clocks = <0x43>;
+};
+```
+
+The decoded interrupt cells correspond to Bark SPI 3 / edge-rising and Bite SPI 4 / level-high. The clock phandle refers to the MSM8953 `sleep_clk`. `dt-validate -l qcom-wdt` returned success. DTC emitted warnings about existing I2C/SPI nodes sharing unit addresses and a single-child CAMSS graph node; none referenced the watchdog node. These warnings are recorded, not suppressed.
+
+This is a **static source/config/driver-object/DTB validation pass**, not a full target kernel build. The workflow uses a CI defconfig. It does not build the complete handset Image/modules bundle using the original device config, and it does not prove that Bark/Bite/reset works on the phone. No CI artifact from this defconfig is approved for flashing.
+
+Run #4 (`50458974856`) separately passed the original qcom-wdt.o build and upstream binding check. Runs #42/#43 passed the corrected kernelrelease, driver and binding checks but exposed the Kbuild DTB target path issue; the target was corrected to `qcom/msm8953-xiaomi-mido.dtb`. Run #59 validates the corrected target on the latest branch commit.
 
 ## Last build attempt
 
@@ -93,30 +105,29 @@ The local driver edit introduced `QCOM_WDT_ENABLE_IRQ BIT(1)` and related Bark-I
 
 The exact pinned driver already contains Bark pretimeout notification support. It gets the first clock with `devm_clk_get_enabled(dev, NULL)`, requests only IRQ index 0 for Bark, and does not install a second Bite ISR. Its KPSS register offsets are 0x04, 0x08, 0x0c, 0x10 and 0x14 for RST, EN, STS, BARK_TIME and BITE_TIME. Its maximum tick count is 0xFFFFF; with the MSM8953 32768 Hz sleep clock, 30 seconds is within the maximum of approximately 32 seconds.
 
-The mido SoC DTS defines the GIC interrupt parent and a 32768 Hz `sleep_clk`; the mido board DTS currently has no watchdog node. Downstream MSM8953 Android DTS evidence maps IRQ 3 to Bark and IRQ 4 to Bite, but its legacy interrupt flags do not establish the correct modern GIC trigger type.
-
-A Nov 2026 MSM8953-specific patch series now provides platform-specific candidate IRQ flags: Bark SPI 3 rising-edge and Bite SPI 4 level-high. It also adds the MSM8953 compatible to the binding. These are stronger evidence than the earlier cross-SoC guess, but the patch series is not verified as merged into the pinned source. The new CI applies the binding and SoC-DTS candidate patches and checks the mido DTB; hardware behavior remains unproven.
+The mido SoC DTS defines the GIC interrupt parent and a 32768 Hz `sleep_clk`; the unmodified board/source baseline did not instantiate the watchdog. A Nov 2026 MSM8953-specific downstream patch series provided platform-specific candidate IRQ flags (Bark SPI 3 rising-edge; Bite SPI 4 level-high) and the MSM8953 compatible. The reviewed adaptation has now passed source patch application, patched binding validation, DTB compilation and `dt-validate` in CI. The series itself remains downstream evidence rather than a change already merged into the pinned source; runtime trigger and reset behavior remain unproven.
 
 ## What has and has not been demonstrated
 
-Demonstrated by the captured logs:
+Demonstrated by GitHub Actions run #59:
 
-- The kernel build produced an Image and an mido DTB.
-- The watchdog Kconfig was disabled in the captured build configuration.
-- The Qualcomm watchdog object was not produced.
-- The final kernel-release isolation audit failed.
-- The script reported no phone actions, no boot-partition changes, no extlinux changes, and no reboot.
+- ARM64 Kconfig enables ARCH_QCOM, WATCHDOG and QCOM_WDT.
+- Exact isolated CI kernelrelease is `6.16.3-mido-kpss-ci`.
+- The pinned Qualcomm driver object compiles successfully as an AArch64 relocatable object.
+- The MSM8953-compatible binding passes `dt_binding_check`.
+- The mido DTB compiles with the SoC-level watchdog node, and the compiled DTB passes `dt-validate`.
+- The compiled node decodes to register range 0x0b017000/0x1000, Bark SPI 3 rising-edge, Bite SPI 4 level-high, and the sleep clock phandle.
+- Driver object and DTB hashes are recorded above.
 
-Demonstrated by source-level review only:
+Demonstrated by the preserved v3 local build log:
 
-- The exact pinned driver contains Bark pretimeout support.
-- The pinned driver uses KPSS enable bit 0 and the documented KPSS register layout.
-- The SoC DTS defines a 32768 Hz sleep clock and GIC interrupt parent.
-- The pinned mido board DTS does not itself instantiate the watchdog; the candidate implementation now adds the node at the SoC level in `msm8953.dtsi`.
+- An Image and mido DTB were produced under a config with `CONFIG_WATCHDOG` disabled.
+- `qcom-wdt.o` was absent and kernel-release isolation failed.
+- The script reported no phone actions, boot-partition changes, extlinux changes or reboot.
 
 Not demonstrated:
 
-- That a watchdog-enabled kernel or schema-valid watchdog DTB has been built.
+- A complete kernel Image/modules bundle built with the handset's actual saved configuration plus the watchdog integration.
 - That `/dev/watchdog0` operation causes a hardware reset.
 - That a Bite interrupt or watchdog reset works on the phone.
 - That any generated Image/DTB pair is safe to install.
@@ -125,12 +136,11 @@ A prior userspace open/kick/stop check is not proof of hardware reset functional
 
 ## Required engineering work before any deployment
 
-1. Use the verified exact commit `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`; preserve the user's two uncommitted changes and work only in a disposable snapshot.
-2. Explicitly enable `CONFIG_WATCHDOG=y` and `CONFIG_QCOM_WDT=y`; verify the resolved `.config` and resulting `qcom-wdt.o`.
-3. Export an explicitly empty `LOCALVERSION` in the build environment and verify `make kernelrelease` without suppressing the audit.
-4. Validate the platform-specific candidate Bark/Bite flags and compatible against the exact binding; compile the mido DTB and inspect final cells and artifact hashes.
-5. Review CI output and prepare the recovery-safe first-boot plan.
-6. Only after those gates pass, consider a controlled first boot that leaves the known-good default boot entry intact. Hardware Bite/reset testing requires a separate explicit go-ahead and a recovery plan.
+1. Obtain and verify the handset's original saved kernel configuration; the present CI uses defconfig and is not a substitute.
+2. In an isolated Linux-filesystem worktree, apply only the reviewed binding/DTS patches to the exact pinned baseline and merge the required watchdog options into a copy of the device config. Preserve the user's two original uncommitted files unchanged.
+3. Build the full kernel Image and required modules against that device config; verify the kernelrelease, module vermagic, driver inclusion, DTB compatibility, artifact sizes and SHA-256 hashes.
+4. Audit the deployment bundle against the existing boot layout and retained backups. Prepare a recovery-safe, one-time alternate boot entry while leaving the known-good default `Debian` entry unchanged.
+5. Only when full-build and recovery audits pass should the user be notified for the first boot. Hardware Bite/reset testing remains a separate explicit user gate and must not repeat the previous no-kick test.
 
 ## Safety and deployment status
 
