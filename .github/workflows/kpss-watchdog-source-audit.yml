@@ -109,10 +109,13 @@ jobs:
       - name: Build and validate the mido watchdog DTB
         working-directory: kernel
         run: |
-          dtb=arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dtb
-          make -j2 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" "$dtb"
-          test -s "$dtb"
+          # Top-level Kbuild's %.dtb rule expects the basename; it adds
+          # arch/arm64/boot/dts internally before descending into the tree.
+          dtb_name=msm8953-xiaomi-mido.dtb
+          dtb_path=arch/arm64/boot/dts/qcom/$dtb_name
+          make -j2 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" "$dtb_name"
+          test -s "$dtb_path"
           dt-validate -s Documentation/devicetree/bindings/processed-schema.json \
-            -l qcom-wdt "$dtb"
-          dtc -I dtb -O dts "$dtb" | sed -n '/watchdog@b017000/,/};/p'
-          sha256sum "$dtb"
+            -l qcom-wdt "$dtb_path"
+          dtc -I dtb -O dts "$dtb_path" | sed -n '/watchdog@b017000/,/};/p'
+          sha256sum "$dtb_path"
