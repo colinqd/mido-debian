@@ -21,7 +21,7 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 | MIDO-05 | Fix kernel-release isolation | ROOT CAUSE IDENTIFIED; BUILD PENDING | Explicitly set LOCALVERSION to the empty string in the isolated build and verify make kernelrelease. |
 | MIDO-06 | Establish exact source baseline | DONE | Exact local HEAD `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` resolves in GitHub; the local base blob IDs for the unmodified qcom-wdt driver and mido board DTS match the blobs at that commit. User changes remain uncommitted and preserved. |
 | MIDO-07 | Verify MSM8953 watchdog DT and Bark/Bite IRQ wiring | PARTIALLY RESOLVED | SoC DTS: GIC interrupt parent, 3-cell GIC specifier, 32.768 kHz sleep_clk. Downstream MSM8953 sources map IRQ 3=Bark and 4=Bite. Modern trigger flags remain unproven. |
-| MIDO-08 | Build and statically audit driver, config, DTB and artifacts | NOT STARTED | Require qcom-wdt.o, resolved .config, schema-valid DTB, kernelrelease isolation, hashes and passing static checks. |
+| MIDO-08 | Build and statically audit driver, config, DTB and artifacts | CI ADDED; RUN PENDING | A GitHub Actions workflow now fetches the exact pinned commit, enables ARCH_QCOM/WATCHDOG/QCOM_WDT, checks kernelrelease isolation, compiles qcom-wdt.o, and runs the upstream qcom-wdt binding schema check. No run result is visible yet; this does not build a mido-specific DTB. |
 | MIDO-09 | Controlled first-boot readiness review | NOT STARTED | Only after MIDO-04 through MIDO-08 pass; retain known-good default boot entry and recovery route. |
 | MIDO-10 | Hardware Bark/Bite/reset validation | NOT STARTED — USER GATE | No no-kick/Bite test until static gates pass and a controlled experiment is ready. Notify user at this stage. |
 | MIDO-11 | Release and merge validated implementation | NOT STARTED | Publish reproducible build instructions, evidence, hashes, limitations and recovery steps; merge only after review/acceptance. |
@@ -77,6 +77,12 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 - Do not claim /dev/watchdog0 open/kick/stop as proof of hardware reset.
 - Do not ask the user to repeat previous diagnostic/test sequences. Analyze preserved logs and files first.
 - Hardware Bite/reset testing remains a separate user authorization gate.
+
+## Remote CI preparation
+
+- Added `.github/workflows/kpss-watchdog-source-audit.yml` on the audit branch (commit `c885f1d6e0a41dde3bd3ce2ca301557b77f2c337`).
+- The workflow pins `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`, verifies the exact HEAD, enables `ARCH_QCOM`, `WATCHDOG` and `QCOM_WDT`, sets a unique local version, compiles `drivers/watchdog/qcom-wdt.o`, and runs `dt_binding_check` for the Qualcomm watchdog binding.
+- The GitHub Actions run list currently returns no run for the workflow commit. CI is therefore pending, not passed. The workflow checks the upstream driver and binding only; it does not include the unapproved mido watchdog DT node or prove hardware behavior.
 
 ## Latest captured build facts
 
