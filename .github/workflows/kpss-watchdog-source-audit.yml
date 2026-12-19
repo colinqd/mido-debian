@@ -64,14 +64,15 @@ jobs:
           grep -qx 'CONFIG_WATCHDOG=y' .config
           grep -qx 'CONFIG_QCOM_WDT=y' .config
           grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-ci"' .config
+          grep -qx '# CONFIG_LOCALVERSION_AUTO is not set' .config
+          grep -E '^(CONFIG_LOCALVERSION=|# CONFIG_LOCALVERSION_AUTO)' .config
 
       - name: Verify isolated kernel release
         working-directory: kernel
         run: |
           release="$(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
           echo "kernelrelease=$release"
-          test -n "$release"
-          test "$release" != "6.16.3-calicocat-msm8953+"
+          test "$release" = "6.16.3-mido-kpss-ci"
           case "$release" in
             *+) echo "Unexpected SCM plus suffix: $release" >&2; exit 1 ;;
           esac
