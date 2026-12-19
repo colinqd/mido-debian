@@ -6,9 +6,9 @@ Target: Xiaomi Redmi Note 4X (mido), Qualcomm MSM8953, Debian 13.
 
 ## Overall status
 
-**BLOCKED — Qualcomm KPSS watchdog integration is not complete or deployable.** The previously recorded source SHA `78b0b0eb78d0816d2859d44d02cc35eba66fe40` does not exist in `msm8953-mainline/linux` (GitHub API returns 422, no commit found). The repository and its `6.16.3/main` branch do exist. The branch currently resolves to commit `867f4c8fab6754c5ad8939ec423e5fb44a88237a`; this is a candidate source reference, **not yet proven to be the exact parent of the user's local calicocat tree**. Do not silently substitute it for the local checkout's actual HEAD.
+**BLOCKED — Qualcomm KPSS watchdog integration is not complete or deployable.** The source baseline is now confirmed: local `HEAD` is `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`, and the local `git diff` index blob IDs for the unmodified base versions of `drivers/watchdog/qcom-wdt.c` and `arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dts` match the blobs fetched from that exact GitHub commit. The earlier “commit not found” conclusion was caused by a transcription error in the SHA. The `6.16.3/main` head is a later candidate branch tip and is not needed as a replacement baseline.
 
-The exact `6.16.3/main` source files have now been inspected. Its Qualcomm watchdog driver already supports Bark pretimeout notification; no driver patch is currently justified. The board DTS does not yet instantiate the watchdog. The platform watchdog address, IRQ ordering, clock source and interrupt-controller topology are corroborated, but the modern GIC trigger flags remain unresolved.
+The exact pinned source already contains Qualcomm watchdog Bark pretimeout support; no driver rewrite is justified. The board DTS does not yet instantiate the watchdog. The platform address, IRQ ordering and clock source are corroborated, but modern GIC trigger flags remain unresolved.
 
 ## Work breakdown
 
@@ -19,7 +19,7 @@ The exact `6.16.3/main` source files have now been inspected. Its Qualcomm watch
 | MIDO-03 | Reject unsafe local Bark IRQ driver edit | DONE | Bit 1 is not a generic Bark IRQ enable; do not carry the local driver edit forward. |
 | MIDO-04 | Correct target watchdog Kconfig | ANALYSIS COMPLETE; BUILD PENDING | QCOM_WDT is nested under WATCHDOG; explicitly enable WATCHDOG=y and QCOM_WDT=y and verify the resolved .config. |
 | MIDO-05 | Fix kernel-release isolation | ROOT CAUSE IDENTIFIED; BUILD PENDING | Explicitly set LOCALVERSION to the empty string in the isolated build and verify make kernelrelease. |
-| MIDO-06 | Establish exact source baseline | PARTIALLY RESOLVED | Recorded SHA is invalid. Candidate `6.16.3/main` head is `867f4c8fab6754c5ad8939ec423e5fb44a88237a`. Compare this with the preserved local checkout HEAD before using it as the build baseline. |
+| MIDO-06 | Establish exact source baseline | DONE | Exact local HEAD `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` resolves in GitHub; the local base blob IDs for the unmodified qcom-wdt driver and mido board DTS match the blobs at that commit. User changes remain uncommitted and preserved. |
 | MIDO-07 | Verify MSM8953 watchdog DT and Bark/Bite IRQ wiring | PARTIALLY RESOLVED | SoC DTS: GIC interrupt parent, 3-cell GIC specifier, 32.768 kHz sleep_clk. Downstream MSM8953 sources map IRQ 3=Bark and 4=Bite. Modern trigger flags remain unproven. |
 | MIDO-08 | Build and statically audit driver, config, DTB and artifacts | NOT STARTED | Require qcom-wdt.o, resolved .config, schema-valid DTB, kernelrelease isolation, hashes and passing static checks. |
 | MIDO-09 | Controlled first-boot readiness review | NOT STARTED | Only after MIDO-04 through MIDO-08 pass; retain known-good default boot entry and recovery route. |
@@ -28,18 +28,21 @@ The exact `6.16.3/main` source files have now been inspected. Its Qualcomm watch
 
 ## Newly verified engineering findings
 
-### Exact source repository and candidate branch
+### Exact source repository and pinned commit
 
-- Repository: https://github.com/msm8953-mainline/linux (public; default branch `master`).
-- The previously recorded SHA `78b0b0eb78d0816d2859d44d02cc35eba66fe40` is invalid in this repository.
-- Branch `6.16.3/main` resolves to `867f4c8fab6754c5ad8939ec423e5fb44a88237a`.
-- The source files fetched at that branch have these blob IDs:
+- Repository: https://github.com/msm8953-mainline/linux (public).
+- Exact local HEAD from the preserved diagnostic: `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`; GitHub resolves this commit successfully.
+- Commit message/date match the local diagnostic: `squash! arm64: dts: qcom: msm8953: Add device tree for Billion Capture+`, 2025-08-30.
+- The local `git diff` records base blob prefixes `dfaac5995` for `drivers/watchdog/qcom-wdt.c` and `9b6a23f3a` for `msm8953-xiaomi-mido.dts`. GitHub fetched at the exact pinned commit returns the corresponding full blob IDs `dfaac5995c84c1f377023e6e62770c5548528a4c` and `9b6a23f3a818efd6caf2cdcd76e72b742ad172ac`. The SoC DTS blob is `fa3018da38691addb19e3c07275785d81ce194b5`.
+- This confirms the exact source baseline; the user's two local modifications are separate uncommitted diffs and must be preserved.
+- The later `6.16.3/main` branch tip `867f4c8fab6754c5ad8939ec423e5fb44a88237a` is not the baseline and must not be substituted.
+- The pinned source files have these blob IDs:
   - `drivers/watchdog/qcom-wdt.c`: `dfaac5995c84c1f377023e6e62770c5548528a4c`
   - `arch/arm64/boot/dts/qcom/msm8953.dtsi`: `fa3018da38691addb19e3c07275785d81ce194b5`
   - `arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dts`: `9b6a23f3a818efd6caf2cdcd76e72b742ad172ac`
   - `Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml`: `49e2b807db0bc9d3edfc93ec41ad0df0b74ed032`
 - The candidate branch's qcom-wdt.c matches the currently fetched repository master driver blob. This does not prove that the user's local custom tree has no other source changes.
-- The local checkout's exact HEAD must be compared with the candidate before creating a patch or rebuilding. Preserve both uncommitted local files.
+- The exact base is now established. Preserve both uncommitted local files and build only from a disposable snapshot.
 
 ### Kconfig
 
@@ -87,8 +90,8 @@ The exact `6.16.3/main` source files have now been inspected. Its Qualcomm watch
 
 ## Next execution order
 
-1. Compare the preserved local checkout's actual HEAD with the candidate `6.16.3/main` branch and record any local-only source changes without altering the working tree.
-2. Prepare a disposable source/build snapshot, explicitly enable WATCHDOG and QCOM_WDT, and set LOCALVERSION='' for kernelrelease isolation.
+1. Use the exact pinned commit `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` in a disposable source/build snapshot; archive but do not apply the unsafe local driver diff.
+2. Explicitly enable WATCHDOG and QCOM_WDT, set LOCALVERSION='' for kernelrelease isolation, and run a CI compile/static audit.
 3. Resolve the MSM8953 GIC trigger type; do not guess EDGE_RISING from examples for other SoCs.
-4. Build and run the complete static audit, including DT schema/DTB inspection and artifact hashes.
+4. Build and statically audit the candidate DTB only after trigger semantics are supported; inspect final cells and hashes.
 5. Prepare a recovery-safe first-boot plan. Stop and notify the user only when the device must be physically involved; hardware Bite/reset remains a separately authorized experiment.
