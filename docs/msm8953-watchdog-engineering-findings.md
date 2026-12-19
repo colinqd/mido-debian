@@ -151,7 +151,13 @@ DTC printed warnings for duplicate unit addresses on existing I2C/SPI pairs (`0x
 
 CI uses a generic ARM64 defconfig configured for Qualcomm/watchdog, not the phone's original kernel configuration. It compiles one driver object and one board DTB; it does not build a complete handset kernel Image/modules deployment bundle or test hardware watchdog behavior.
 
-## 7. References
+## 7. Full device build input
+
+The saved original handset config was copied on 2026-12-18 from `/boot/config-6.16.3-calicocat-msm8953+` to `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+`. The recorded size is 206,597 bytes and SHA-256 is `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
+
+The different WDT test config at `/home/colin/src/mido-commit-probe/.config` had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb`; it must not be confused with the original stock config. The original file bytes are not stored in this repository/conversation file set, so they must be supplied and hash-verified before a full device-config build. The ongoing full Image/modules CI job uses a generic defconfig only and cannot replace this input.
+
+## 8. References
 
 - MSM8953 mainline repository: https://github.com/msm8953-mainline/linux
 - Exact pinned source commit: https://github.com/msm8953-mainline/linux/commit/78b0b0eb78d0816d285d9e44d02cc35eba66fe40
