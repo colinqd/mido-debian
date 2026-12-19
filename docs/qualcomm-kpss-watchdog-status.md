@@ -9,10 +9,9 @@ This document records the last captured build attempt and subsequent source-leve
 - SoC: Qualcomm MSM8953 / Snapdragon 625
 - OS target: Debian 13
 - Source repository: https://github.com/msm8953-mainline/linux
-- Previously recorded source SHA `78b0b0eb78d0816d2859d44d02cc35eba66fe40`: **invalid; GitHub reports no commit found**.
-- Candidate branch: `6.16.3/main`
-- Candidate branch head: `867f4c8fab6754c5ad8939ec423e5fb44a88237a`
-- Important: the candidate branch head is not yet proven to be the exact parent of the user's local `calicocat` checkout. Compare the preserved local checkout HEAD before treating it as the build baseline.
+- Exact source commit: `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` — verified in GitHub. The earlier “not found” result was caused by a SHA transcription error.
+- The commit message/date match the local audit. The local base blob IDs for `qcom-wdt.c` and the mido board DTS match the exact commit's GitHub blob IDs, confirming the local source baseline.
+- The later `6.16.3/main` branch tip is not used as a replacement baseline.
 - Build environment previously reported: WSL Ubuntu, AArch64 cross compiler GCC 11.4.0.
 
 ## Last build attempt
@@ -69,7 +68,7 @@ The user's original source worktree contains two uncommitted files and must be p
 
 The local driver edit introduced `QCOM_WDT_ENABLE_IRQ BIT(1)` and related Bark-IRQ handling. This is not safe to carry forward. The verified 6.16.3 candidate driver uses `QCOM_WDT_ENABLE BIT(0)`; the rejected local edit must not be treated as a validated driver fix.
 
-The candidate `6.16.3/main` driver already contains Bark pretimeout notification support. It gets the first clock with `devm_clk_get_enabled(dev, NULL)`, requests only IRQ index 0 for Bark, and does not install a second Bite ISR. Its KPSS register offsets are 0x04, 0x08, 0x0c, 0x10 and 0x14 for RST, EN, STS, BARK_TIME and BITE_TIME. Its maximum tick count is 0xFFFFF; with the MSM8953 32768 Hz sleep clock, 30 seconds is within the maximum of approximately 32 seconds.
+The exact pinned driver already contains Bark pretimeout notification support. It gets the first clock with `devm_clk_get_enabled(dev, NULL)`, requests only IRQ index 0 for Bark, and does not install a second Bite ISR. Its KPSS register offsets are 0x04, 0x08, 0x0c, 0x10 and 0x14 for RST, EN, STS, BARK_TIME and BITE_TIME. Its maximum tick count is 0xFFFFF; with the MSM8953 32768 Hz sleep clock, 30 seconds is within the maximum of approximately 32 seconds.
 
 The mido SoC DTS defines the GIC interrupt parent and a 32768 Hz `sleep_clk`; the mido board DTS currently has no watchdog node. Downstream MSM8953 Android DTS evidence maps IRQ 3 to Bark and IRQ 4 to Bite, but its legacy interrupt flags do not establish the correct modern GIC trigger type.
 
@@ -87,14 +86,13 @@ Demonstrated by the captured logs:
 
 Demonstrated by source-level review only:
 
-- The candidate 6.16.3 driver contains Bark pretimeout support.
-- The candidate driver uses KPSS enable bit 0 and the documented KPSS register layout.
+- The exact pinned driver contains Bark pretimeout support.
+- The pinned driver uses KPSS enable bit 0 and the documented KPSS register layout.
 - The SoC DTS defines a 32768 Hz sleep clock and GIC interrupt parent.
 - The mido board DTS does not yet instantiate the watchdog.
 
 Not demonstrated:
 
-- That the candidate branch is the exact parent of the user's local custom source tree.
 - That a watchdog-enabled kernel or schema-valid watchdog DTB has been built.
 - That `/dev/watchdog0` operation causes a hardware reset.
 - That a Bite interrupt or watchdog reset works on the phone.
@@ -104,7 +102,7 @@ A prior userspace open/kick/stop check is not proof of hardware reset functional
 
 ## Required engineering work before any deployment
 
-1. Compare the preserved local checkout's actual HEAD and local diffs with the candidate `6.16.3/main` branch. Preserve the user's two uncommitted changes and work only in a disposable snapshot.
+1. Use the verified exact commit `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`; preserve the user's two uncommitted changes and work only in a disposable snapshot.
 2. Explicitly enable `CONFIG_WATCHDOG=y` and `CONFIG_QCOM_WDT=y`; verify the resolved `.config` and resulting `qcom-wdt.o`.
 3. Export an explicitly empty `LOCALVERSION` in the build environment and verify `make kernelrelease` without suppressing the audit.
 4. Resolve the MSM8953 GIC trigger flags from platform-specific evidence; do not guess.
