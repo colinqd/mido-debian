@@ -4,10 +4,13 @@ on:
   push:
     branches:
       - docs/qualcomm-kpss-watchdog-audit
+    paths:
+      - ".github/workflows/kpss-watchdog-source-audit.yml"
+      - "patches/**"
   pull_request:
     paths:
       - ".github/workflows/kpss-watchdog-source-audit.yml"
-      - "docs/**"
+      - "patches/**"
   workflow_dispatch:
 
 # Push and pull_request events for the same head branch share one run group.
