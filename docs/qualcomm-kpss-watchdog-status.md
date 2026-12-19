@@ -35,7 +35,7 @@ Runs #42/#43 (`50542332225` / `50542337508`) passed:
 - ARM64 `drivers/watchdog/qcom-wdt.o` compilation; its SHA-256 is `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
 - `dt_binding_check` for the patched Qualcomm watchdog binding.
 
-Both runs then failed before compiling the mido DTB. The workflow passed the full target path `arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dtb` to Kbuild's top-level `%.dtb` rule, which prepends `arch/arm64/boot/dts` again and generated a duplicate path. Workflow commit `bb304673fe813101d0b0a999f2627a4f980afda6` changes the make target to the DTB basename (`msm8953-xiaomi-mido.dtb`) while retaining the actual output path for file existence, `dt-validate`, DTS inspection and SHA-256. The corrected workflow is awaiting CI.
+Both runs then failed before compiling the mido DTB. The workflow passed the full target path `arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dtb` to Kbuild's top-level `%.dtb` rule, which prepends `arch/arm64/boot/dts` again and generated a duplicate path. Workflow commit `bb304673fe813101d0b0a999f2627a4f980afda6` removed the duplicated full path, but basename-only would omit the `qcom/` vendor directory. Latest workflow commit `79814373e7960567d643193102d54425a4c8f86c` now invokes Kbuild with `qcom/msm8953-xiaomi-mido.dtb`, letting the top-level rule prepend `arch/arm64/boot/dts/` once. The actual output path is still used for file existence, `dt-validate`, DTS inspection and SHA-256. This target correction is awaiting CI.
 
 ## Last build attempt
 
