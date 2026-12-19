@@ -26,7 +26,16 @@ GitHub Actions run #4 (`50458974856`) completed successfully for the first workf
 
 This proves the pinned driver compiles under the tested ARM64 config and the existing binding schema validates. It does not validate the MSM8953-specific node or prove hardware behavior.
 
-The expanded workflow applies the MSM8953 binding/DTS candidate patches, builds `msm8953-xiaomi-mido.dtb`, and runs `dt-validate`. Run #13 (`50459146119`) failed before patch application because the workflow used the wrong relative path from the kernel subdirectory. This was a CI path bug, not a source patch rejection. The workflow now uses `../patches/`; retry run #29 (`50459414249`) is queued. A stricter workflow revision also asserts `CONFIG_LOCALVERSION_AUTO=n` and requires the exact `6.16.3-mido-kpss-ci` release; the retry will test that assertion.
+The expanded workflow applies the MSM8953 binding/DTS candidate patches, compiles the driver, validates the patched binding, builds `msm8953-xiaomi-mido.dtb`, and runs `dt-validate`.
+
+Runs #42/#43 (`50542332225` / `50542337508`) passed:
+- Exact pinned source fetch and both patch applications.
+- `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, `CONFIG_QCOM_WDT=y`.
+- Synchronized local-version assertions and strict `kernelrelease=6.16.3-mido-kpss-ci`.
+- ARM64 `drivers/watchdog/qcom-wdt.o` compilation; its SHA-256 is `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
+- `dt_binding_check` for the patched Qualcomm watchdog binding.
+
+Both runs then failed before compiling the mido DTB. The workflow passed the full target path `arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dtb` to Kbuild's top-level `%.dtb` rule, which prepends `arch/arm64/boot/dts` again and generated a duplicate path. Workflow commit `bb304673fe813101d0b0a999f2627a4f980afda6` changes the make target to the DTB basename (`msm8953-xiaomi-mido.dtb`) while retaining the actual output path for file existence, `dt-validate`, DTS inspection and SHA-256. The corrected workflow is awaiting CI.
 
 ## Last build attempt
 
