@@ -21,8 +21,8 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 | MIDO-05 | Fix kernel-release isolation | CI PASS | Runs #42/#43 (`50542332225`, `50542337508`) passed the synchronized auto.conf checks and the strict exact kernelrelease assertion `6.16.3-mido-kpss-ci`. |
 | MIDO-06 | Establish exact source baseline | DONE | Exact local HEAD `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` resolves in GitHub; the local base blob IDs for the unmodified qcom-wdt driver and mido board DTS match the blobs at that commit. User changes remain uncommitted and preserved. |
 | MIDO-07 | Verify MSM8953 watchdog DT and Bark/Bite IRQ wiring | CI STATIC PASS; DEVICE PENDING | Run #59 (`50542700804`) successfully built the mido DTB and passed `dt_binding_check` plus `dt-validate`. Decoded node confirms compatible `qcom,apss-wdt-msm8953`, reg `0xb017000/0x1000`, Bark SPI 3 edge-rising, Bite SPI 4 level-high and sleep-clock phandle. Hardware trigger/reset behavior remains unverified. |
-| MIDO-08 | Build and statically audit driver, config, DTB and artifacts | CI STATIC PASS; DEVICE CONFIG BUILD PENDING | Latest branch run #59 (`50542700804`, HEAD `74a4b011be8559cd7379ca066c4b7aea77c8fb33`) passed every workflow step: exact source, patches, Kconfig, strict `6.16.3-mido-kpss-ci` release, AArch64 qcom-wdt.o, binding validation, mido DTB build and `dt-validate`. Driver object SHA-256 `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`; DTB SHA-256 `477018156d445634b5ed0ec19f9cf3a1fba590f02614744a18ab5491bac2194b`. This CI uses defconfig, not the handset's original config, and does not produce an installable handset kernel/Image/modules bundle. |
-| MIDO-09 | Controlled first-boot readiness review | NOT STARTED | Only after MIDO-04 through MIDO-08 pass; retain known-good default boot entry and recovery route. |
+| MIDO-08 | Build and statically audit driver, config, DTB and artifacts | DRIVER + DTB CI PASS; FULL CI IMAGE BUILD IN PROGRESS | Latest fully passed run #59 (`50542700804`) passed source fetch, patches, Kconfig, strict `6.16.3-mido-kpss-ci` release, AArch64 qcom-wdt.o, binding validation, mido DTB build and `dt-validate`. Driver object SHA-256 `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`; DTB SHA-256 `477018156d445634b5ed0ec19f9cf3a1fba590f02614744a18ab5491bac2194b`. Latest workflow revision adds complete ARM64 Image + modules linking on CI defconfig; run #69 (`50543083036`) is in progress. Even if that passes, full handset config build remains a separate gate. |
+| MIDO-09 | Full handset-config Image/modules build and controlled first-boot readiness | BLOCKED — ORIGINAL DEVICE CONFIG BYTES REQUIRED | The original saved config is recorded as `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+` (206,597 bytes, SHA-256 `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`), but its bytes are not present in the repo or accessible conversation files. Do not substitute the later WDT-test `.config` or CI defconfig. Once the exact file is available, build in a disposable Linux-filesystem tree, then audit recovery and the alternate boot entry while keeping default `Debian` untouched. |
 | MIDO-10 | Hardware Bark/Bite/reset validation | NOT STARTED — USER GATE | No no-kick/Bite test until static gates pass and a controlled experiment is ready. Notify user at this stage. |
 | MIDO-11 | Release and merge validated implementation | NOT STARTED | Publish reproducible build instructions, evidence, hashes, limitations and recovery steps; merge only after review/acceptance. |
 
@@ -47,6 +47,14 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 - `dt-validate -s Documentation/devicetree/bindings/processed-schema.json -l qcom-wdt` returned success for the compiled mido DTB. DTB SHA-256: `477018156d445634b5ed0ec19f9cf3a1fba590f02614744a18ab5491bac2194b`.
 - DTC printed warnings for several existing duplicate I2C/SPI unit addresses and a single-child CAMSS graph node. No warning referenced the new watchdog node, and schema validation succeeded. Record these warnings; do not silently suppress them.
 - The passing workflow uses a CI defconfig and compiles one driver object plus the mido DTB. It is not a full handset kernel build and does not provide a deployable Image/modules/config bundle. No phone-side test or boot action was performed.
+
+### Original handset config required for the final build
+
+The prior device/Windows transcript records the original config being copied from the phone's `/boot/config-6.16.3-calicocat-msm8953+` to `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+`. The captured file size is 206,597 bytes and its SHA-256 is `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
+
+A separate later WDT test worktree config at `/home/colin/src/mido-commit-probe/.config` had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb` and included `CONFIG_WATCHDOG=y` / `CONFIG_QCOM_WDT=y`; it is not the original stock config and must not be silently substituted.
+
+The original config file bytes are not present in this repository or the current conversation's files. A hash or selected config lines cannot reconstruct the 206 KB file. The final target-specific build requires the exact original file, verified against the recorded SHA-256, copied into a disposable build output. No full device Image/modules build should be claimed until this is done.
 
 ### Exact source repository and pinned commit
 
@@ -101,10 +109,10 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 ## Remote CI
 
 - Workflow: `.github/workflows/kpss-watchdog-source-audit.yml`.
-- Latest branch HEAD: `74a4b011be8559cd7379ca066c4b7aea77c8fb33`.
+- Latest fully validated static branch HEAD at run #59: `74a4b011be8559cd7379ca066c4b7aea77c8fb33`; current workflow extension is at `7f77ddd3365b5e87938093b6004817a29a35e31a`.
 - Latest run #59 (`50542700804`) passed all workflow steps. Concurrency now groups push and PR events on the same branch to avoid duplicate builds.
 - CI compiles the pinned watchdog object and mido DTB using a CI defconfig; the exact checks and hashes are recorded above.
-- CI does not use the handset's original config, build the full kernel Image/modules bundle, validate runtime reset behavior, or authorize flashing.
+- Run #59 used a CI defconfig. The current workflow extension adds a full Image/modules link job on that same CI config; it is still in progress at run #69. Neither result substitutes for a build with the handset's actual configuration, validates runtime reset behavior, or authorizes flashing.
 
 ## Latest captured build facts
 
