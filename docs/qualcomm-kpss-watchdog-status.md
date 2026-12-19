@@ -1,16 +1,19 @@
 # Qualcomm KPSS watchdog integration — audit status
 
-**Status: BLOCKED / NOT VALIDATED.**  
-This document records the last captured build attempt. It is not a claim that the hardware watchdog works.
+**Status: BLOCKED / NOT VALIDATED.**
+This document records the last captured build attempt and subsequent source-level audit. It is not a claim that the hardware watchdog works.
 
 ## Target and source baseline
 
 - Device: Xiaomi Redmi Note 4X (`mido`)
 - SoC: Qualcomm MSM8953 / Snapdragon 625
 - OS target: Debian 13
-- Kernel source: https://github.com/msm8953-mainline/linux
-- Pinned source commit: `78b0b0eb78d0816d2859d44d02cc35eba66fe40`
-- Build environment: WSL Ubuntu, AArch64 cross compiler GCC 11.4.0
+- Source repository: https://github.com/msm8953-mainline/linux
+- Previously recorded source SHA `78b0b0eb78d0816d2859d44d02cc35eba66fe40`: **invalid; GitHub reports no commit found**.
+- Candidate branch: `6.16.3/main`
+- Candidate branch head: `867f4c8fab6754c5ad8939ec423e5fb44a88237a`
+- Important: the candidate branch head is not yet proven to be the exact parent of the user's local `calicocat` checkout. Compare the preserved local checkout HEAD before treating it as the build baseline.
+- Build environment previously reported: WSL Ubuntu, AArch64 cross compiler GCC 11.4.0.
 
 ## Last build attempt
 
@@ -34,7 +37,7 @@ CONFIG_LOCALVERSION="-calicocat-msm8953-wdt"
 # CONFIG_WATCHDOG is not set
 ```
 
-The Kconfig definition for `QCOM_WDT` is a tristate option that depends on `HAS_IOMEM` and `ARCH_QCOM || COMPILE_TEST`, and selects `WATCHDOG_CORE`. With `CONFIG_WATCHDOG` disabled, the Qualcomm watchdog driver was not built.
+With `CONFIG_WATCHDOG` disabled, the Qualcomm watchdog driver was not selected.
 
 Observed outputs included:
 
@@ -49,7 +52,7 @@ The script also reported that the resulting kernel release was not isolated from
 FATAL: kernelrelease is not isolated from original kernel: 6.16.3-calicocat-msm8953-wdt+
 ```
 
-The available evidence establishes the failed isolation check, but does not by itself establish the precise cause of the trailing `+`. The remaining `scripts/setlocalversion` logic and the snapshot's SCM metadata must be checked before changing version-generation behavior.
+The reviewed `scripts/setlocalversion` logic shows that an unset `LOCALVERSION` can trigger the trailing plus when no usable annotated/signed tag is found. The next isolated build should explicitly export `LOCALVERSION=`, retain SCM metadata, and verify the actual `make kernelrelease` output.
 
 Preserved local report:
 `/mnt/d/mido-debian/mido-wdt-repro-builds-v3/result-20261219-130441.txt`
@@ -64,25 +67,13 @@ The user's original source worktree contains two uncommitted files and must be p
 - `arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dts`
 - `drivers/watchdog/qcom-wdt.c`
 
-The local driver edit introduced `QCOM_WDT_ENABLE_IRQ BIT(1)` and related Bark-IRQ handling. This is not safe to carry forward: bit 1 is the watchdog wakeup-interrupt enable bit, not a generic Bark IRQ enable. The proposed local ISR change must not be treated as a validated driver fix.
+The local driver edit introduced `QCOM_WDT_ENABLE_IRQ BIT(1)` and related Bark-IRQ handling. This is not safe to carry forward. The verified 6.16.3 candidate driver uses `QCOM_WDT_ENABLE BIT(0)`; the rejected local edit must not be treated as a validated driver fix.
 
-The pinned upstream `drivers/watchdog/qcom-wdt.c` already contains pretimeout notification support. Any isolated rebuild should start from that pinned upstream driver, while retaining the user's original modified worktree untouched.
+The candidate `6.16.3/main` driver already contains Bark pretimeout notification support. It gets the first clock with `devm_clk_get_enabled(dev, NULL)`, requests only IRQ index 0 for Bark, and does not install a second Bite ISR. Its KPSS register offsets are 0x04, 0x08, 0x0c, 0x10 and 0x14 for RST, EN, STS, BARK_TIME and BITE_TIME. Its maximum tick count is 0xFFFFF; with the MSM8953 32768 Hz sleep clock, 30 seconds is within the maximum of approximately 32 seconds.
 
-The proposed device-tree node used:
+The mido SoC DTS defines the GIC interrupt parent and a 32768 Hz `sleep_clk`; the mido board DTS currently has no watchdog node. Downstream MSM8953 Android DTS evidence maps IRQ 3 to Bark and IRQ 4 to Bite, but its legacy interrupt flags do not establish the correct modern GIC trigger type.
 
-```dts
-watchdog@b017000 {
-        compatible = "qcom,kpss-wdt";
-        reg = <0x0b017000 0x1000>;
-        interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>;
-        clocks = <&sleep_clk>;
-        clock-names = "sleep";
-        timeout-sec = <30>;
-        status = "okay";
-};
-```
-
-This interrupt description remains an experiment, not a confirmed MSM8953 binding. The correct interrupt-parent, trigger flags, and whether the platform requires both Bark and Bite interrupt specifiers must be verified against authoritative MSM8953 device-tree/platform evidence before it is used.
+The previously proposed node with `IRQ_TYPE_EDGE_RISING` remains unapproved. Do not add or deploy it until the exact local source baseline, trigger flags, binding and compiled DTB have been verified.
 
 ## What has and has not been demonstrated
 
@@ -94,25 +85,31 @@ Demonstrated by the captured logs:
 - The final kernel-release isolation audit failed.
 - The script reported no phone actions, no boot-partition changes, no extlinux changes, and no reboot.
 
+Demonstrated by source-level review only:
+
+- The candidate 6.16.3 driver contains Bark pretimeout support.
+- The candidate driver uses KPSS enable bit 0 and the documented KPSS register layout.
+- The SoC DTS defines a 32768 Hz sleep clock and GIC interrupt parent.
+- The mido board DTS does not yet instantiate the watchdog.
+
 Not demonstrated:
 
-- That the Qualcomm watchdog driver is present in the kernel.
-- That the mido DTB registers the correct Bark/Bite IRQs.
+- That the candidate branch is the exact parent of the user's local custom source tree.
+- That a watchdog-enabled kernel or schema-valid watchdog DTB has been built.
 - That `/dev/watchdog0` operation causes a hardware reset.
 - That a Bite interrupt or watchdog reset works on the phone.
-- That the generated Image/DTB pair is safe to install.
+- That any generated Image/DTB pair is safe to install.
 
 A prior userspace open/kick/stop check is not proof of hardware reset functionality. The earlier no-kick observation did not produce a reset and must not be repeated against this unverified build.
 
 ## Required engineering work before any deployment
 
-1. Inspect the full target configuration and establish why `ARCH_QCOM` / `HAS_IOMEM` dependencies are or are not satisfied. Enable watchdog core and the Qualcomm driver only through a configuration that passes Kconfig validation; do not force `COMPILE_TEST` without confirming it is appropriate for this target build.
-2. Resolve kernel-release isolation using the actual `scripts/setlocalversion` behavior and SCM metadata. Do not hide the `+` or bypass the audit without understanding it.
-3. Build in a disposable snapshot, preserving the user's original worktree and both local modifications.
-4. Use the pinned upstream Qualcomm watchdog driver unless a separately reviewed, evidence-backed driver patch is produced.
-5. Verify the MSM8953 watchdog register/IRQ description and the compiled DTB, including Bark/Bite interrupt wiring and trigger types.
-6. Run static checks and inspect the final kernel config, driver object/module, DTB contents, kernel release, and artifact hashes.
-7. Only after those gates pass, consider a controlled first boot that leaves the known-good default boot entry intact. Hardware Bite/reset testing requires a separate explicit go-ahead and a recovery plan.
+1. Compare the preserved local checkout's actual HEAD and local diffs with the candidate `6.16.3/main` branch. Preserve the user's two uncommitted changes and work only in a disposable snapshot.
+2. Explicitly enable `CONFIG_WATCHDOG=y` and `CONFIG_QCOM_WDT=y`; verify the resolved `.config` and resulting `qcom-wdt.o`.
+3. Export an explicitly empty `LOCALVERSION` in the build environment and verify `make kernelrelease` without suppressing the audit.
+4. Resolve the MSM8953 GIC trigger flags from platform-specific evidence; do not guess.
+5. Validate the watchdog DT node against the exact binding, compile the DTB, inspect final cells and compute artifact hashes.
+6. Only after those gates pass, consider a controlled first boot that leaves the known-good default boot entry intact. Hardware Bite/reset testing requires a separate explicit go-ahead and a recovery plan.
 
 ## Safety and deployment status
 
