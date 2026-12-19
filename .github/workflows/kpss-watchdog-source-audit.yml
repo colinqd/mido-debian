@@ -60,6 +60,11 @@ jobs:
           ./scripts/config --disable LOCALVERSION_AUTO
           ./scripts/config --set-str LOCALVERSION "-mido-kpss-ci"
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
+          # kernelrelease reads include/config/auto.conf, not .config.
+          # Generate the synchronized Kconfig outputs before auditing the release.
+          make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" prepare
+          grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-ci"' include/config/auto.conf
+          ! grep -qx 'CONFIG_LOCALVERSION_AUTO=y' include/config/auto.conf
           grep -qx 'CONFIG_ARCH_QCOM=y' .config
           grep -qx 'CONFIG_WATCHDOG=y' .config
           grep -qx 'CONFIG_QCOM_WDT=y' .config
