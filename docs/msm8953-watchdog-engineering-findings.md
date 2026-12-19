@@ -1,7 +1,7 @@
 # MSM8953 Qualcomm KPSS watchdog — engineering findings
 
 Date: 2026-12-19
-Status: source-level analysis only; not compiled or device-validated.
+Status: CI static validation passed for the driver object, patched binding and mido DTB; not full-device-config-built or device-validated.
 
 ## 1. Source baseline audit
 
@@ -110,7 +110,7 @@ The corresponding mainline `qcom-wdt.yaml` accepts one or two KPSS interrupt ent
 
 The exact trigger flags now have MSM8953-specific patch evidence. A Nov 4, 2026 integration patch series by Jetha Chan adds `qcom,apss-wdt-msm8953` to the binding and describes the SoC watchdog with Bark SPI 3 `IRQ_TYPE_EDGE_RISING` and Bite SPI 4 `IRQ_TYPE_LEVEL_HIGH`, clocked by `sleep_clk`. This is materially stronger than borrowing flags from unrelated Qualcomm SoCs. However, the series was found in downstream patch collections rather than verified as merged into the pinned upstream commit. Treat these flags as the best-supported candidate and retain schema/build validation plus handset verification as separate gates.
 
-## 5. Candidate SoC-level node — pending CI
+## 5. Candidate SoC-level node — CI static validation passed
 
 The platform-specific candidate uses:
 
@@ -126,9 +126,32 @@ watchdog@b017000 {
 
 The exact pinned binding does not yet list `qcom,apss-wdt-msm8953`, so the compatible-enum patch is required in addition to the DTS node. The candidate is placed in the SoC-level `msm8953.dtsi`, not only the mido board file, because this is an MSM8953 APSS peripheral. The mainline driver requests IRQ index 0 for Bark; the second Bite entry is described by the binding but is not registered as a Linux ISR by this driver.
 
-Two candidate patches are stored in this repository under `patches/`. The expanded GitHub Actions workflow applies them, compiles the driver and mido DTB, validates the binding, and runs `dt-validate` for the qcom-wdt schema. These patches remain unmerged/unverified until that CI passes and the handset is tested safely.
+Two candidate patches are stored in this repository under `patches/`. Latest GitHub Actions run #59 (`50542700804`) passed patch application, driver compilation, patched binding validation, mido DTB compilation and `dt-validate` for qcom-wdt. This validates the candidate's static representation against the pinned source/schema. It does not establish that the downstream patch series is merged upstream or that the hardware interrupt/reset behavior is correct on this handset.
 
-## 6. References
+## 6. CI verification record
+
+Latest branch HEAD: `74a4b011be8559cd7379ca066c4b7aea77c8fb33`.
+
+Run #59 (`50542700804`) completed successfully. The strict kernelrelease was `6.16.3-mido-kpss-ci`. The AArch64 relocatable driver object SHA-256 was `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
+
+The decoded mido DTB node:
+
+```dts
+watchdog@b017000 {
+    compatible = "qcom,apss-wdt-msm8953", "qcom,kpss-wdt";
+    reg = <0xb017000 0x1000>;
+    interrupts = <0x00 0x03 0x01 0x00 0x04 0x04>;
+    clocks = <0x43>;
+};
+```
+
+This corresponds to Bark SPI 3 / rising edge, Bite SPI 4 / level high, and the referenced sleep clock. The mido DTB SHA-256 is `477018156d445634b5ed0ec19f9cf3a1fba590f02614744a18ab5491bac2194b`. The command `dt-validate -s Documentation/devicetree/bindings/processed-schema.json -l qcom-wdt` succeeded.
+
+DTC printed warnings for duplicate unit addresses on existing I2C/SPI pairs (`0x78b7000`, `0x7af5000`, `0x7af6000`) and a single-child CAMSS `ports/port@0` graph node. None referred to the watchdog node. These warnings were retained in the CI log; they were not suppressed.
+
+CI uses a generic ARM64 defconfig configured for Qualcomm/watchdog, not the phone's original kernel configuration. It compiles one driver object and one board DTB; it does not build a complete handset kernel Image/modules deployment bundle or test hardware watchdog behavior.
+
+## 7. References
 
 - MSM8953 mainline repository: https://github.com/msm8953-mainline/linux
 - Exact pinned source commit: https://github.com/msm8953-mainline/linux/commit/78b0b0eb78d0816d285d9e44d02cc35eba66fe40
@@ -139,4 +162,4 @@ Two candidate patches are stored in this repository under `patches/`. The expand
 - MSM8953-specific 2026 binding patch: https://github.com/salaman/tsv-lineage/blob/bdcca37b1f1f6f4e1cf5ce8e4cd6daca2438c352/patches/kernel/mainline/msm8953-mainline/0023-dt-bindings-watchdog-qcom-wdt-add-msm8953.patch
 - MSM8953-specific 2026 SoC-DTS patch: https://github.com/salaman/tsv-lineage/blob/bdcca37b1f1f6f4e1cf5ce8e4cd6daca2438c352/patches/kernel/mainline/msm8953-mainline/0024-arm64-dts-qcom-msm8953-add-the-APSS-watchdog.patch
 
-CI run #4 compiled the exact pinned `qcom-wdt.c` as an AArch64 relocatable object and passed the existing qcom-wdt binding check. Object SHA-256: `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`. The expanded workflow that applies the MSM8953 candidate patches and builds/validates the mido DTB is queued as run #13 (`50459146119`). No watchdog reset or Bite behavior has been tested on the phone.
+CI run #4 compiled the exact pinned `qcom-wdt.c` as an AArch64 relocatable object and passed the existing qcom-wdt binding check. Object SHA-256: `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`. The expanded workflow that applies the MSM8953 candidate patches and builds/validates the mido DTB is queued as run #13 (`50459146119`). No watchdog reset or Bite behavior has been tested on the phone. A complete build with the device's actual config and a recovery-safe deployment bundle remain prerequisites.
