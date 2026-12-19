@@ -134,9 +134,17 @@ Not demonstrated:
 
 A prior userspace open/kick/stop check is not proof of hardware reset functionality. The earlier no-kick observation did not produce a reset and must not be repeated against this unverified build.
 
+## Original handset config prerequisite
+
+The prior device/Windows transcript records the original configuration copied from `/boot/config-6.16.3-calicocat-msm8953+` to `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+`. Recorded size: 206,597 bytes. Recorded SHA-256: `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
+
+The separate WDT test worktree config had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb`. It is not the original device config. Do not use it as a substitute without proving its provenance and intended base.
+
+The original 206 KB config's raw bytes are not currently available in this repository or conversation files. The hash alone cannot reconstruct it. The full target build must wait until the exact file is supplied and verified against the recorded SHA-256.
+
 ## Required engineering work before any deployment
 
-1. Obtain and verify the handset's original saved kernel configuration; the present CI uses defconfig and is not a substitute.
+1. Obtain the original saved kernel configuration at `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+` and verify SHA-256 `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`; the present CI defconfig is not a substitute.
 2. In an isolated Linux-filesystem worktree, apply only the reviewed binding/DTS patches to the exact pinned baseline and merge the required watchdog options into a copy of the device config. Preserve the user's two original uncommitted files unchanged.
 3. Build the full kernel Image and required modules against that device config; verify the kernelrelease, module vermagic, driver inclusion, DTB compatibility, artifact sizes and SHA-256 hashes.
 4. Audit the deployment bundle against the existing boot layout and retained backups. Prepare a recovery-safe, one-time alternate boot entry while leaving the known-good default `Debian` entry unchanged.
