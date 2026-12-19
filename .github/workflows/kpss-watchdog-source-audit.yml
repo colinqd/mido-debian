@@ -1,0 +1,91 @@
+name: Qualcomm KPSS watchdog source audit
+
+on:
+  push:
+    branches:
+      - docs/qualcomm-kpss-watchdog-audit
+  pull_request:
+    paths:
+      - ".github/workflows/kpss-watchdog-source-audit.yml"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pinned-source-audit:
+    name: Build pinned qcom-wdt driver and validate binding
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      KERNEL_COMMIT: 78b0b0eb78d0816d285d9e44d02cc35eba66fe40
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+    steps:
+      - name: Check out audit repository
+        uses: actions/checkout@v4
+
+      - name: Install cross-build and DT dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential device-tree-compiler \
+            flex gcc-aarch64-linux-gnu libelf-dev libssl-dev \
+            make python3 python3-pip python3-venv
+
+      - name: Fetch exact pinned kernel source
+        run: |
+          git init kernel
+          git -C kernel remote add origin https://github.com/msm8953-mainline/linux.git
+          git -C kernel fetch --depth=1 origin "$KERNEL_COMMIT"
+          git -C kernel checkout --detach FETCH_HEAD
+          actual="$(git -C kernel rev-parse HEAD)"
+          test "$actual" = "$KERNEL_COMMIT"
+          echo "Pinned kernel source: $actual"
+
+      - name: Configure ARM64 Qualcomm watchdog
+        working-directory: kernel
+        run: |
+          make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" defconfig
+          ./scripts/config --enable ARCH_QCOM
+          ./scripts/config --enable WATCHDOG
+          ./scripts/config --enable QCOM_WDT
+          ./scripts/config --disable LOCALVERSION_AUTO
+          ./scripts/config --set-str LOCALVERSION "-mido-kpss-ci"
+          make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
+          grep -qx 'CONFIG_ARCH_QCOM=y' .config
+          grep -qx 'CONFIG_WATCHDOG=y' .config
+          grep -qx 'CONFIG_QCOM_WDT=y' .config
+          grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-ci"' .config
+
+      - name: Verify isolated kernel release
+        working-directory: kernel
+        run: |
+          release="$(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
+          echo "kernelrelease=$release"
+          test -n "$release"
+          test "$release" != "6.16.3-calicocat-msm8953+"
+          case "$release" in
+            *+) echo "Unexpected SCM plus suffix: $release" >&2; exit 1 ;;
+          esac
+
+      - name: Compile the pinned Qualcomm watchdog driver
+        working-directory: kernel
+        run: |
+          make -j2 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" drivers/watchdog/qcom-wdt.o
+          test -s drivers/watchdog/qcom-wdt.o
+          file drivers/watchdog/qcom-wdt.o
+          sha256sum drivers/watchdog/qcom-wdt.o
+
+      - name: Install DT schema validator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dtschema-venv"
+          "$RUNNER_TEMP/dtschema-venv/bin/python" -m pip install --upgrade pip dtschema
+          echo "$RUNNER_TEMP/dtschema-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Validate Qualcomm watchdog binding
+        working-directory: kernel
+        run: |
+          make ARCH="$ARCH" dt_binding_check \
+            DT_SCHEMA_FILES=Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
