@@ -1,0 +1,20 @@
+From: Watchdog integration audit
+Subject: [PATCH 1/2] dt-bindings: watchdog: qcom-wdt: add MSM8953
+
+Add the MSM8953 APSS watchdog compatible to the existing KPSS binding.
+
+---
+ Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml b/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
+--- a/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
++++ b/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
+@@ -23,6 +23,7 @@ properties:
+               - qcom,apss-wdt-ipq5424
+               - qcom,apss-wdt-ipq9574
+               - qcom,apss-wdt-msm8226
++              - qcom,apss-wdt-msm8953
+               - qcom,apss-wdt-msm8974
+               - qcom,apss-wdt-msm8994
+               - qcom,apss-wdt-qcm2290
