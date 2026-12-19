@@ -14,6 +14,10 @@ This document records the last captured build attempt and subsequent source-leve
 - The later `6.16.3/main` branch tip is not used as a replacement baseline.
 - Build environment previously reported: WSL Ubuntu, AArch64 cross compiler GCC 11.4.0.
 
+## Remote CI preparation
+
+A GitHub Actions workflow was added at `.github/workflows/kpss-watchdog-source-audit.yml` (commit `c885f1d6e0a41dde3bd3ce2ca301557b77f2c337`). It is pinned to the exact source commit, enables the Qualcomm watchdog configuration, checks kernelrelease isolation, compiles `qcom-wdt.o`, and runs the upstream binding schema validation. No workflow run is visible yet, so CI is pending. This workflow does not compile a mido-specific watchdog DT node and does not constitute device validation.
+
 ## Last build attempt
 
 The v3 reproducible-build script stopped at its final audit:
