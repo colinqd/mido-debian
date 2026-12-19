@@ -76,7 +76,7 @@ The exact pinned driver already contains Bark pretimeout notification support. I
 
 The mido SoC DTS defines the GIC interrupt parent and a 32768 Hz `sleep_clk`; the mido board DTS currently has no watchdog node. Downstream MSM8953 Android DTS evidence maps IRQ 3 to Bark and IRQ 4 to Bite, but its legacy interrupt flags do not establish the correct modern GIC trigger type.
 
-The previously proposed node with `IRQ_TYPE_EDGE_RISING` remains unapproved. Do not add or deploy it until the exact local source baseline, trigger flags, binding and compiled DTB have been verified.
+A Nov 2026 MSM8953-specific patch series now provides platform-specific candidate IRQ flags: Bark SPI 3 rising-edge and Bite SPI 4 level-high. It also adds the MSM8953 compatible to the binding. These are stronger evidence than the earlier cross-SoC guess, but the patch series is not verified as merged into the pinned source. The new CI applies the binding and SoC-DTS candidate patches and checks the mido DTB; hardware behavior remains unproven.
 
 ## What has and has not been demonstrated
 
@@ -93,7 +93,7 @@ Demonstrated by source-level review only:
 - The exact pinned driver contains Bark pretimeout support.
 - The pinned driver uses KPSS enable bit 0 and the documented KPSS register layout.
 - The SoC DTS defines a 32768 Hz sleep clock and GIC interrupt parent.
-- The mido board DTS does not yet instantiate the watchdog.
+- The pinned mido board DTS does not itself instantiate the watchdog; the candidate implementation now adds the node at the SoC level in `msm8953.dtsi`.
 
 Not demonstrated:
 
@@ -109,8 +109,8 @@ A prior userspace open/kick/stop check is not proof of hardware reset functional
 1. Use the verified exact commit `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`; preserve the user's two uncommitted changes and work only in a disposable snapshot.
 2. Explicitly enable `CONFIG_WATCHDOG=y` and `CONFIG_QCOM_WDT=y`; verify the resolved `.config` and resulting `qcom-wdt.o`.
 3. Export an explicitly empty `LOCALVERSION` in the build environment and verify `make kernelrelease` without suppressing the audit.
-4. Resolve the MSM8953 GIC trigger flags from platform-specific evidence; do not guess.
-5. Validate the watchdog DT node against the exact binding, compile the DTB, inspect final cells and compute artifact hashes.
+4. Validate the platform-specific candidate Bark/Bite flags and compatible against the exact binding; compile the mido DTB and inspect final cells and artifact hashes.
+5. Review CI output and prepare the recovery-safe first-boot plan.
 6. Only after those gates pass, consider a controlled first boot that leaves the known-good default boot entry intact. Hardware Bite/reset testing requires a separate explicit go-ahead and a recovery plan.
 
 ## Safety and deployment status
