@@ -20,13 +20,13 @@ GitHub Actions run #4 (`50458974856`) completed successfully for the first workf
 
 - Exact pinned source commit fetch and verification passed.
 - `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, and `CONFIG_QCOM_WDT=y` assertions passed.
-- Kernel release was `6.16.3-g78b0b0eb78d0`, with no trailing `+`.
+- Kernel release was `6.16.3-g78b0b0eb78d0`, unique and with no trailing `+`, but it did not contain the configured `-mido-kpss-ci` suffix. This is a partial pass, not full release-isolation acceptance.
 - `drivers/watchdog/qcom-wdt.o` compiled as an AArch64 relocatable object; SHA-256: `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
 - Upstream qcom-wdt binding validation passed.
 
 This proves the pinned driver compiles under the tested ARM64 config and the existing binding schema validates. It does not validate the MSM8953-specific node or prove hardware behavior.
 
-The expanded workflow applies the MSM8953 binding/DTS candidate patches, builds `msm8953-xiaomi-mido.dtb`, and runs `dt-validate`. Run #13 (`50459146119`) is queued; its result is not yet available.
+The expanded workflow applies the MSM8953 binding/DTS candidate patches, builds `msm8953-xiaomi-mido.dtb`, and runs `dt-validate`. Run #13 (`50459146119`) is in progress. A stricter workflow revision also asserts `CONFIG_LOCALVERSION_AUTO=n` and requires the exact `6.16.3-mido-kpss-ci` release; that revision has not run yet.
 
 ## Last build attempt
 
