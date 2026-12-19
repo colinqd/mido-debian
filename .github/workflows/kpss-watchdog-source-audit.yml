@@ -17,7 +17,7 @@ jobs:
   pinned-source-audit:
     name: Build pinned qcom-wdt driver and validate binding
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       KERNEL_COMMIT: 78b0b0eb78d0816d285d9e44d02cc35eba66fe40
       ARCH: arm64
@@ -31,8 +31,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential device-tree-compiler \
-            flex gcc-aarch64-linux-gnu libelf-dev libssl-dev \
-            make python3 python3-pip python3-venv
+            flex gcc-aarch64-linux-gnu libelf-dev libssl-dev libyaml-dev \
+            make python3 python3-dev python3-pip python3-venv swig
 
       - name: Fetch exact pinned kernel source
         run: |
@@ -43,6 +43,12 @@ jobs:
           actual="$(git -C kernel rev-parse HEAD)"
           test "$actual" = "$KERNEL_COMMIT"
           echo "Pinned kernel source: $actual"
+
+      - name: Apply MSM8953 watchdog binding and DTS patches
+        run: |
+          git -C kernel apply patches/0001-dt-bindings-watchdog-qcom-wdt-add-msm8953.patch
+          git -C kernel apply patches/0002-arm64-dts-qcom-msm8953-add-apss-watchdog.patch
+          git -C kernel diff --check
 
       - name: Configure ARM64 Qualcomm watchdog
         working-directory: kernel
@@ -89,3 +95,14 @@ jobs:
         run: |
           make ARCH="$ARCH" dt_binding_check \
             DT_SCHEMA_FILES=Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
+
+      - name: Build and validate the mido watchdog DTB
+        working-directory: kernel
+        run: |
+          dtb=arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dtb
+          make -j2 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" "$dtb"
+          test -s "$dtb"
+          dt-validate -s Documentation/devicetree/bindings/processed-schema.json \
+            -l qcom-wdt "$dtb"
+          dtc -I dtb -O dts "$dtb" | sed -n '/watchdog@b017000/,/};/p'
+          sha256sum "$dtb"
