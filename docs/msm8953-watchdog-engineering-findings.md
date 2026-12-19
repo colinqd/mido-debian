@@ -7,15 +7,13 @@ Status: source-level analysis only; not compiled or device-validated.
 
 Repository: https://github.com/msm8953-mainline/linux
 
-The previously recorded commit `78b0b0eb78d0816d2859d44d02cc35eba66fe40` does not exist in this repository; GitHub's commit API returns 422 / no commit found. The repository has a `6.16.3/main` branch, whose current head resolves to:
+The exact local source commit is `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`. GitHub resolves it successfully and returns the same commit message and date shown by the local diagnostic. The earlier claim that this SHA did not exist was a transcription error: the prior lookup omitted the `e` in the `...d9e44...` portion.
 
-```
-867f4c8fab6754c5ad8939ec423e5fb44a88237a
-```
+The local audit's `git diff` index records base blobs `dfaac5995` for `drivers/watchdog/qcom-wdt.c` and `9b6a23f3a` for `msm8953-xiaomi-mido.dts`. Fetching those files at the exact commit returns full blob IDs `dfaac5995c84c1f377023e6e62770c5548528a4c` and `9b6a23f3a818efd6caf2cdcd76e72b742ad172ac`, respectively. The exact SoC DTS blob is `fa3018da38691addb19e3c07275785d81ce194b5`. These matching object IDs establish that the two local edits are based on the exact pinned source. The user's two uncommitted modifications remain separate and must be preserved.
 
-This is a candidate reference because the user's running kernel is based on Linux 6.16.3. It is not yet proven to be the exact parent of the local `calicocat` source tree. The local checkout's actual HEAD must be compared before it is used as the build baseline.
+The later `6.16.3/main` branch head `867f4c8fab6754c5ad8939ec423e5fb44a88237a` is not required as a substitute and must not be used to overwrite the pinned baseline.
 
-File blob IDs fetched from `6.16.3/main`:
+File blob IDs fetched from the exact pinned commit:
 
 | File | Blob |
 |---|---|
@@ -56,7 +54,7 @@ For the isolated build, export `LOCALVERSION=` (an explicitly set empty value), 
 
 ### Platform topology
 
-The candidate `6.16.3/main` SoC DTS establishes:
+The exact pinned SoC DTS establishes:
 
 - `interrupt-parent = <&intc>` at the SoC root.
 - GIC interrupt controller `#interrupt-cells = <3>`.
@@ -80,7 +78,7 @@ qcom,wdt@b017000 {
 
 This is strong evidence for the watchdog base address and IRQ ordering: 3 = Bark, 4 = Bite. Legacy flags value zero does not establish a modern GIC trigger type.
 
-### Mainline driver behavior at 6.16.3/main
+### Mainline driver behavior at the exact pinned commit
 
 The exact branch driver has these KPSS register offsets:
 
@@ -108,7 +106,7 @@ The driver calls `platform_get_irq_optional(pdev, 0)` and requests only IRQ inde
 
 ### Binding
 
-The branch's `qcom-wdt.yaml` accepts one or two KPSS interrupt entries, described in order as Bark then Bite. A single Bark IRQ is schema-permitted. Whether both should be described for this platform must be decided from platform-specific evidence and schema validation, not assumption.
+The corresponding mainline `qcom-wdt.yaml` accepts one or two KPSS interrupt entries, described in order as Bark then Bite. A single Bark IRQ is schema-permitted. Whether both should be described for this platform must be decided from platform-specific evidence and schema validation, not assumption.
 
 The correct GIC trigger flags are still unresolved. Do not apply `IRQ_TYPE_EDGE_RISING` solely because examples for other Qualcomm SoCs use it.
 
@@ -117,7 +115,7 @@ The correct GIC trigger flags are still unresolved. Do not apply `IRQ_TYPE_EDGE_
 A candidate node would use the KPSS compatible, register range `0x0b017000 0x1000`, the first clock (`sleep_clk`), and a 30-second timeout. Downstream evidence indicates IRQ 3 is Bark and IRQ 4 is Bite.
 
 Do not commit or deploy this node until:
-1. the user's exact local source HEAD is established and reconciled with the candidate branch;
+1. the exact pinned source commit is used and the user's two local modifications are preserved;
 2. the trigger flags are supported by MSM8953-specific evidence;
 3. the target binding schema passes;
 4. the compiled DTB is inspected for final address, clock and interrupt cells;
@@ -126,7 +124,7 @@ Do not commit or deploy this node until:
 ## 6. References
 
 - MSM8953 mainline repository: https://github.com/msm8953-mainline/linux
-- Candidate 6.16.3 branch commit: https://github.com/msm8953-mainline/linux/commit/867f4c8fab6754c5ad8939ec423e5fb44a88237a
+- Exact pinned source commit: https://github.com/msm8953-mainline/linux/commit/78b0b0eb78d0816d285d9e44d02cc35eba66fe40
 - Qualcomm MSM8953 Android kernel DTS: https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-baiji-4.9-pie-wear-dr/arch/arm64/boot/dts/qcom/msm8953.dtsi
 - Additional MSM8953 Android kernel DTS: https://android.googlesource.com/kernel/msm/+/f492c5d87df6daa7c010dd4d14a7f34da06d9757/arch/arm64/boot/dts/qcom/msm8953.dtsi
 - Candidate branch binding: https://github.com/msm8953-mainline/linux/blob/6.16.3/main/Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
