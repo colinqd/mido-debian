@@ -46,8 +46,8 @@ jobs:
 
       - name: Apply MSM8953 watchdog binding and DTS patches
         run: |
-          git -C kernel apply patches/0001-dt-bindings-watchdog-qcom-wdt-add-msm8953.patch
-          git -C kernel apply patches/0002-arm64-dts-qcom-msm8953-add-apss-watchdog.patch
+          git -C kernel apply ../patches/0001-dt-bindings-watchdog-qcom-wdt-add-msm8953.patch
+          git -C kernel apply ../patches/0002-arm64-dts-qcom-msm8953-add-apss-watchdog.patch
           git -C kernel diff --check
 
       - name: Configure ARM64 Qualcomm watchdog
