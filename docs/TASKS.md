@@ -1,6 +1,6 @@
 # Debian-on-mido task list and progress
 
-Last updated: 2026-12-19 (UTC)
+Last updated: 2026-12-20 (UTC)
 
 Target: Xiaomi Redmi Note 4X (mido), Qualcomm MSM8953, Debian 13.
 
@@ -8,7 +8,7 @@ Target: Xiaomi Redmi Note 4X (mido), Qualcomm MSM8953, Debian 13.
 
 **BLOCKED — Qualcomm KPSS watchdog integration is not complete or deployable.** The source baseline is now confirmed: local `HEAD` is `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`, and the local `git diff` index blob IDs for the unmodified base versions of `drivers/watchdog/qcom-wdt.c` and `arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dts` match the blobs fetched from that exact GitHub commit. The earlier “commit not found” conclusion was caused by a transcription error in the SHA. The `6.16.3/main` head is a later candidate branch tip and is not needed as a replacement baseline.
 
-The exact pinned source already contains Qualcomm watchdog Bark pretimeout support; no driver rewrite is justified. The board DTS does not yet instantiate the watchdog. The platform address, IRQ ordering and clock source are corroborated, but modern GIC trigger flags remain unresolved.
+The exact pinned source already contains Qualcomm watchdog Bark pretimeout support; no driver rewrite is justified. The board DTS does not yet instantiate the watchdog. A November 2026 MSM8953-specific patch series provides the platform candidate for Bark/Bite trigger types and clock wiring; its adapted binding/DTS patches now pass application and the binding-schema check, while the mido DTB build target still needs correction.
 
 ## Work breakdown
 
@@ -18,24 +18,24 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 | MIDO-02 | Preserve failed v3 build evidence | DONE | Run directory/report retained; phone, boot partition, extlinux and reboot untouched. |
 | MIDO-03 | Reject unsafe local Bark IRQ driver edit | DONE | Bit 1 is not a generic Bark IRQ enable; do not carry the local driver edit forward. |
 | MIDO-04 | Correct target watchdog Kconfig | CI BUILD PASS | GitHub Actions run #4 verified ARCH_QCOM=y, WATCHDOG=y and QCOM_WDT=y after olddefconfig; qcom-wdt.o compiled successfully. Device-specific config remains to be built separately. |
-| MIDO-05 | Fix kernel-release isolation | BLOCKED; AUTO.CONF ASSERTION FIXED | Run #39 (`50542211992`) confirmed `syncconfig` updates auto.conf; the failure was only the assertion expecting quoted text. The actual serialization is `CONFIG_LOCALVERSION=-mido-kpss-ci`. Commit `8bc2ea8fdf507a1e447a4fca81c3d4ca7ae96377` corrects the comparison; await CI's exact kernelrelease result. |
+| MIDO-05 | Fix kernel-release isolation | CI PASS | Runs #42/#43 (`50542332225`, `50542337508`) passed the synchronized auto.conf checks and the strict exact kernelrelease assertion `6.16.3-mido-kpss-ci`. |
 | MIDO-06 | Establish exact source baseline | DONE | Exact local HEAD `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` resolves in GitHub; the local base blob IDs for the unmodified qcom-wdt driver and mido board DTS match the blobs at that commit. User changes remain uncommitted and preserved. |
-| MIDO-07 | Verify MSM8953 watchdog DT and Bark/Bite IRQ wiring | CANDIDATE FLAGS SUPPORTED; VALIDATION PENDING | A Nov 2026 MSM8953-specific patch series specifies Bark SPI 3 rising-edge and Bite SPI 4 level-high, with sleep_clk. This is strong platform evidence but not yet proven merged upstream or on the phone. |
-| MIDO-08 | Build and statically audit driver, config, DTB and artifacts | DRIVER CI PASS; PLATFORM PATCH APPLY PASS; RELEASE GATE BLOCKED | Run #4 (`50458974856`) passed qcom-wdt.o compilation and upstream binding validation. Run #29 (`50459414249`) successfully applied both MSM8953 patches and configured WATCHDOG/QCOM_WDT, but failed kernelrelease isolation before compiling the driver or building/validating the mido DTB. The CI patch-path bug is resolved. An intermediate `make prepare` attempt stopped during ARM64 preparation. `make syncconfig` now completes and confirms the auto.conf local-version setting, but the first assertion expected quotes; commit `8bc2ea8fdf507a1e447a4fca81c3d4ca7ae96377` corrects the serialization check. Await the next CI run before marking the release gate passed. |
+| MIDO-07 | Verify MSM8953 watchdog DT and Bark/Bite IRQ wiring | BINDING CHECK PASS; DTB PENDING | The adapted binding compatible patch passes `dt_binding_check`; the DTB compilation was not reached because the workflow passed a full path to Kbuild's `%.dtb` target, causing a duplicated path. The platform candidate remains unverified on the handset. |
+| MIDO-08 | Build and statically audit driver, config, DTB and artifacts | DRIVER + RELEASE + BINDING CI PASS; DTB TARGET FIX PUSHED | Runs #42/#43 (`50542332225`, `50542337508`) pass patch application, Kconfig, strict kernelrelease, ARM64 qcom-wdt.o compilation, and qcom-wdt binding validation. They fail at the DTB step because the workflow used `arch/arm64/boot/dts/qcom/<name>.dtb` as the make target; top-level Kbuild's `%.dtb` rule prefixes `arch/arm64/boot/dts` itself. Commit `bb304673fe813101d0b0a999f2627a4f980afda6` corrects the command to use the basename and checks the actual qcom output path; new CI pending. |
 | MIDO-09 | Controlled first-boot readiness review | NOT STARTED | Only after MIDO-04 through MIDO-08 pass; retain known-good default boot entry and recovery route. |
 | MIDO-10 | Hardware Bark/Bite/reset validation | NOT STARTED — USER GATE | No no-kick/Bite test until static gates pass and a controlled experiment is ready. Notify user at this stage. |
 | MIDO-11 | Release and merge validated implementation | NOT STARTED | Publish reproducible build instructions, evidence, hashes, limitations and recovery steps; merge only after review/acceptance. |
 
 ## Newly verified engineering findings
 
-### CI run #29 — 2026-12-19
+### CI runs #29, #39, #42/#43 — 2026-12-19/20
 
 - Run `50459414249` checked out audit commit `84f12305689c2eadb8fd2a4975c024503a289052`.
 - Both patches applied successfully using paths relative to the kernel directory; this resolves the earlier CI path error.
 - `.config` assertions passed: `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, `CONFIG_QCOM_WDT=y`, `CONFIG_LOCALVERSION="-mido-kpss-ci"`, and `CONFIG_LOCALVERSION_AUTO` disabled.
 - The release check nevertheless returned `6.16.3-g78b0b0eb78d0-dirty`. The subsequent inspection of `scripts/setlocalversion` shows that `kernelrelease` reads `include/config/auto.conf`; checking `.config` alone does not prove that the synchronized Kconfig output reflects the new setting.
-- Workflow commit `c2cfe5f6c984d839d8d7836f94e799847a81e6ad` tried `make prepare`; the run terminated during ARM64 preparation before config assertions. Workflow commit `0de7deea5a35b14ea031f61995bcb9f424aba08b` changed this to the explicit `syncconfig` target. Run #39 (`50542211992`) proved synchronization succeeds and showed that `include/config/auto.conf` serializes `CONFIG_LOCALVERSION` without quotes (`CONFIG_LOCALVERSION=-mido-kpss-ci`), unlike `.config`. The strict assertion expected quotes and failed. Workflow commit `8bc2ea8fdf507a1e447a4fca81c3d4ca7ae96377` corrects the auto.conf comparison; the next CI run must confirm the release string.
-- Driver object compilation, binding validation, mido DTB compilation and `dt-validate` were skipped in run #29. No new deployable artifact exists.
+- Run #39 (`50542211992`) proved `syncconfig` succeeds and showed `include/config/auto.conf` serializes `CONFIG_LOCALVERSION` without quotes. Commit `8bc2ea8fdf507a1e447a4fca81c3d4ca7ae96377` corrected the assertion. Runs #42/#43 then passed the exact kernelrelease check, compiled `qcom-wdt.o` (SHA-256 `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`), and passed `dt_binding_check` for the patched `qcom-wdt.yaml`.
+- Runs #42/#43 failed at the DTB make target, not at DTS or schema validation: the full `arch/arm64/boot/dts/qcom/...` path was passed to the top-level `%.dtb` target, which prepends the DT tree path again. Commit `bb304673fe813101d0b0a999f2627a4f980afda6` changes the make target to `msm8953-xiaomi-mido.dtb`, retains the real output path for checks, and awaits CI confirmation. No deployable kernel/image artifact exists.
 
 
 ### Exact source repository and pinned commit
