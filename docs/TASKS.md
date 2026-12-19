@@ -18,15 +18,25 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 | MIDO-02 | Preserve failed v3 build evidence | DONE | Run directory/report retained; phone, boot partition, extlinux and reboot untouched. |
 | MIDO-03 | Reject unsafe local Bark IRQ driver edit | DONE | Bit 1 is not a generic Bark IRQ enable; do not carry the local driver edit forward. |
 | MIDO-04 | Correct target watchdog Kconfig | CI BUILD PASS | GitHub Actions run #4 verified ARCH_QCOM=y, WATCHDOG=y and QCOM_WDT=y after olddefconfig; qcom-wdt.o compiled successfully. Device-specific config remains to be built separately. |
-| MIDO-05 | Fix kernel-release isolation | PARTIAL; STRICT ASSERTION ADDED | Run #4 produced a unique no-plus release (`6.16.3-g78b0b0eb78d0`), but not the intended `6.16.3-mido-kpss-ci`. The next workflow revision now asserts `CONFIG_LOCALVERSION_AUTO=n` and the exact release string before accepting this gate. |
+| MIDO-05 | Fix kernel-release isolation | BLOCKED; KCONFIG SYNC FIX ADDED | Run #29 confirmed `.config` has the requested local version and `LOCALVERSION_AUTO=n`, but `kernelrelease` still returned `6.16.3-g78b0b0eb78d0-dirty`. The audit was reading stale `include/config/auto.conf`; the workflow now runs `make prepare` and asserts the synchronized auto.conf values before checking the release. Awaiting CI confirmation. |
 | MIDO-06 | Establish exact source baseline | DONE | Exact local HEAD `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` resolves in GitHub; the local base blob IDs for the unmodified qcom-wdt driver and mido board DTS match the blobs at that commit. User changes remain uncommitted and preserved. |
 | MIDO-07 | Verify MSM8953 watchdog DT and Bark/Bite IRQ wiring | CANDIDATE FLAGS SUPPORTED; VALIDATION PENDING | A Nov 2026 MSM8953-specific patch series specifies Bark SPI 3 rising-edge and Bite SPI 4 level-high, with sleep_clk. This is strong platform evidence but not yet proven merged upstream or on the phone. |
-| MIDO-08 | Build and statically audit driver, config, DTB and artifacts | DRIVER CI PASS; DTB CI RETRY QUEUED | Run #4 (`50458974856`) passed Kconfig checks, qcom-wdt.o compilation and upstream binding validation. It generated a unique no-plus kernelrelease, but not the intended configured suffix; this is now a separate strict CI assertion. Expanded workflow run #13 (`50459146119`) failed before applying patches because the patch paths were relative to the kernel subdirectory incorrectly. The workflow path was corrected; run #29 (`50459414249`) is queued to retry the patch application, mido DTB build and qcom-wdt schema validation. |
+| MIDO-08 | Build and statically audit driver, config, DTB and artifacts | DRIVER CI PASS; PLATFORM PATCH APPLY PASS; RELEASE GATE BLOCKED | Run #4 (`50458974856`) passed qcom-wdt.o compilation and upstream binding validation. Run #29 (`50459414249`) successfully applied both MSM8953 patches and configured WATCHDOG/QCOM_WDT, but failed kernelrelease isolation before compiling the driver or building/validating the mido DTB. The CI patch-path bug is resolved. Workflow now synchronizes Kconfig outputs with `make prepare` and checks `include/config/auto.conf`; this fix is awaiting CI. |
 | MIDO-09 | Controlled first-boot readiness review | NOT STARTED | Only after MIDO-04 through MIDO-08 pass; retain known-good default boot entry and recovery route. |
 | MIDO-10 | Hardware Bark/Bite/reset validation | NOT STARTED — USER GATE | No no-kick/Bite test until static gates pass and a controlled experiment is ready. Notify user at this stage. |
 | MIDO-11 | Release and merge validated implementation | NOT STARTED | Publish reproducible build instructions, evidence, hashes, limitations and recovery steps; merge only after review/acceptance. |
 
 ## Newly verified engineering findings
+
+### CI run #29 — 2026-12-19
+
+- Run `50459414249` checked out audit commit `84f12305689c2eadb8fd2a4975c024503a289052`.
+- Both patches applied successfully using paths relative to the kernel directory; this resolves the earlier CI path error.
+- `.config` assertions passed: `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, `CONFIG_QCOM_WDT=y`, `CONFIG_LOCALVERSION="-mido-kpss-ci"`, and `CONFIG_LOCALVERSION_AUTO` disabled.
+- The release check nevertheless returned `6.16.3-g78b0b0eb78d0-dirty`. The subsequent inspection of `scripts/setlocalversion` shows that `kernelrelease` reads `include/config/auto.conf`; checking `.config` alone does not prove that the synchronized Kconfig output reflects the new setting.
+- Workflow commit `c2cfe5f6c984d839d8d7836f94e799847a81e6ad` adds `make prepare` and explicit assertions against `include/config/auto.conf` before evaluating `kernelrelease`. CI must confirm this diagnosis.
+- Driver object compilation, binding validation, mido DTB compilation and `dt-validate` were skipped in run #29. No new deployable artifact exists.
+
 
 ### Exact source repository and pinned commit
 
