@@ -14,9 +14,19 @@ This document records the last captured build attempt and subsequent source-leve
 - The later `6.16.3/main` branch tip is not used as a replacement baseline.
 - Build environment previously reported: WSL Ubuntu, AArch64 cross compiler GCC 11.4.0.
 
-## Remote CI preparation
+## Remote CI results
 
-A GitHub Actions workflow was added at `.github/workflows/kpss-watchdog-source-audit.yml` (commit `c885f1d6e0a41dde3bd3ce2ca301557b77f2c337`). It is pinned to the exact source commit, enables the Qualcomm watchdog configuration, checks kernelrelease isolation, compiles `qcom-wdt.o`, and runs the upstream binding schema validation. No workflow run is visible yet, so CI is pending. This workflow does not compile a mido-specific watchdog DT node and does not constitute device validation.
+GitHub Actions run #4 (`50458974856`) completed successfully for the first workflow revision:
+
+- Exact pinned source commit fetch and verification passed.
+- `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, and `CONFIG_QCOM_WDT=y` assertions passed.
+- Kernel release was `6.16.3-g78b0b0eb78d0`, with no trailing `+`.
+- `drivers/watchdog/qcom-wdt.o` compiled as an AArch64 relocatable object; SHA-256: `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
+- Upstream qcom-wdt binding validation passed.
+
+This proves the pinned driver compiles under the tested ARM64 config and the existing binding schema validates. It does not validate the MSM8953-specific node or prove hardware behavior.
+
+The expanded workflow applies the MSM8953 binding/DTS candidate patches, builds `msm8953-xiaomi-mido.dtb`, and runs `dt-validate`. Run #13 (`50459146119`) is queued; its result is not yet available.
 
 ## Last build attempt
 
