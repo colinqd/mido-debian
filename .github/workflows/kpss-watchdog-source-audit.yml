@@ -25,7 +25,7 @@ jobs:
   pinned-source-audit:
     name: Build pinned qcom-wdt driver and validate binding
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       KERNEL_COMMIT: 78b0b0eb78d0816d285d9e44d02cc35eba66fe40
       ARCH: arm64
@@ -127,3 +127,15 @@ jobs:
             -l qcom-wdt "$dtb_path"
           dtc -I dtb -O dts "$dtb_path" | sed -n '/watchdog@b017000/,/};/p'
           sha256sum "$dtb_path"
+
+      - name: Link full ARM64 kernel Image and build modules (CI config only)
+        working-directory: kernel
+        run: |
+          make -j2 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" Image modules
+          image=arch/arm64/boot/Image
+          test -s "$image"
+          test -s vmlinux
+          aarch64-linux-gnu-nm vmlinux | grep -Eq '[[:space:]][tT] qcom_wdt_probe
+          echo "CI kernel release: $(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
+          echo "CI Image size: $(stat -c '%s' "$image") bytes"
+          sha256sum "$image" vmlinux
