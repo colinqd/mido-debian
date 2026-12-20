@@ -1,6 +1,6 @@
 # Qualcomm KPSS watchdog integration — audit status
 
-**Status: STATIC CI VALIDATION PASSED; FULL DEVICE BUILD AND HARDWARE VALIDATION PENDING.**
+**Status: DRIVER/DT STATIC CI PASSED; GENERIC FULL IMAGE/MODULES AUDIT RE-RUN IN PROGRESS; FULL DEVICE-CONFIG BUILD AND HARDWARE VALIDATION PENDING.**
 This document records the last captured build attempt and subsequent source-level audit. It is not a claim that the hardware watchdog works.
 
 ## Target and source baseline
@@ -51,64 +51,20 @@ Run #4 (`50458974856`) separately passed the original qcom-wdt.o build and upstr
 
 ## Full CI Image/modules audit
 
-Run #73 (`50543413876`) repeated all source, config, driver, binding and mido-DTB steps successfully, then invoked `make Image modules`. Its log contains extensive module-link output; the final shell audit returned `unexpected EOF`. Source inspection found an unterminated single-quoted grep regex in the `nm vmlinux` probe-symbol assertion, not a reported kernel compiler/linker error.
+Run #73 (`50543413876`) passed all source, config, driver, binding and mido-DTB checks, then emitted extensive module-link output during `make Image modules`. The job's final shell audit failed with `unexpected EOF` because the probe-symbol `grep -Eq` expression had an unterminated single quote. The log did not report a kernel compiler/linker error.
 
-The workflow was corrected in commit `515d987900f20368fecd3c6c8a7860138c3de414`:
-- the grep expression is now closed and anchored as `qcom_wdt_probe# Qualcomm KPSS watchdog integration — audit status
+Run #75 (`50582894270`, workflow source at commit `515d987900f20368fecd3c6c8a7860138c3de414`) passed the source fetch, patch application, Kconfig, kernelrelease, driver-object, binding and mido-DTB steps. Its final Image/modules step again ended with `unexpected EOF while looking for matching `''`. Inspection of the exact workflow file showed the qcom_wdt_probe grep line had been concatenated with a following `release=` assignment, and the kernelrelease/Image reporting block was duplicated. The log reached extensive `LD [M]` module-link output before the shell parser failure; the final Image/vmlinux, probe-symbol, kernelrelease and module-count assertions therefore cannot be claimed as passed.
 
-**Status: STATIC CI VALIDATION PASSED; FULL DEVICE BUILD AND HARDWARE VALIDATION PENDING.**
-This document records the last captured build attempt and subsequent source-level audit. It is not a claim that the hardware watchdog works.
+The workflow was corrected in commit `0d564785913eed4b09c10d8213afba62c3f1259e`:
+- Replaced the malformed final shell fragment with a clean, single-pass audit block.
+- Enabled `set -euo pipefail` for the full-build step.
+- Captures the `nm` symbol table, checks the exact `qcom_wdt_probe` symbol, verifies the isolated release, confirms at least one `.ko` exists, and prints artifact size/hash evidence.
+- Removed the duplicated kernelrelease/Image reporting commands.
+- The final shell block passed a local `bash -n` check.
 
-## Target and source baseline
+Run #76 (`50653538221`) was triggered by that workflow correction and is currently running. Its final result and job logs must be reviewed before marking generic Image/modules CI complete.
 
-- Device: Xiaomi Redmi Note 4X (`mido`)
-- SoC: Qualcomm MSM8953 / Snapdragon 625
-- OS target: Debian 13
-- Source repository: https://github.com/msm8953-mainline/linux
-- Exact source commit: `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` — verified in GitHub. The earlier “not found” result was caused by a SHA transcription error.
-- The commit message/date match the local audit. The local base blob IDs for `qcom-wdt.c` and the mido board DTS match the exact commit's GitHub blob IDs, confirming the local source baseline.
-- The later `6.16.3/main` branch tip is not used as a replacement baseline.
-- Build environment previously reported: WSL Ubuntu, AArch64 cross compiler GCC 11.4.0.
-
-## Remote CI results
-
-Latest branch HEAD: `74a4b011be8559cd7379ca066c4b7aea77c8fb33`.
-
-GitHub Actions run #59 (`50542700804`) completed successfully with all steps green:
-- Exact pinned kernel source fetch and both MSM8953 candidate patch applications.
-- Resolved ARM64 Kconfig: `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, `CONFIG_QCOM_WDT=y`.
-- Synchronized local-version settings and exact kernelrelease `6.16.3-mido-kpss-ci`.
-- AArch64 `drivers/watchdog/qcom-wdt.o` compilation. SHA-256: `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
-- `dt_binding_check` for the patched Qualcomm watchdog binding.
-- Mido DTB compilation and `dt-validate` against the processed schemas.
-
-The compiled DTB SHA-256 is:
-
-```
-477018156d445634b5ed0ec19f9cf3a1fba590f02614744a18ab5491bac2194b
-```
-
-The DTB decompilation printed the following node:
-
-```dts
-watchdog@b017000 {
-    compatible = "qcom,apss-wdt-msm8953", "qcom,kpss-wdt";
-    reg = <0xb017000 0x1000>;
-    interrupts = <0x00 0x03 0x01 0x00 0x04 0x04>;
-    clocks = <0x43>;
-};
-```
-
-The decoded interrupt cells correspond to Bark SPI 3 / edge-rising and Bite SPI 4 / level-high. The clock phandle refers to the MSM8953 `sleep_clk`. `dt-validate -l qcom-wdt` returned success. DTC emitted warnings about existing I2C/SPI nodes sharing unit addresses and a single-child CAMSS graph node; none referenced the watchdog node. These warnings are recorded, not suppressed.
-
-This is a **static source/config/driver-object/DTB validation pass**, not a full target kernel build. The workflow uses a CI defconfig. It does not build the complete handset Image/modules bundle using the original device config, and it does not prove that Bark/Bite/reset works on the phone. No CI artifact from this defconfig is approved for flashing.
-
-Run #4 (`50458974856`) separately passed the original qcom-wdt.o build and upstream binding check. Runs #42/#43 passed the corrected kernelrelease, driver and binding checks but exposed the Kbuild DTB target path issue; the target was corrected to `qcom/msm8953-xiaomi-mido.dtb`. ;
-- the final shell fragment passes an independent `bash -n` syntax check.
-
-Run #75 (`50582894270`) is the corrected rerun. It has passed exact source fetch, candidate patch application, watchdog Kconfig, strict kernelrelease, and driver object compilation. At the latest captured status it is executing `dt_binding_check`; the mido DTB validation and full Image/modules link have not yet completed in this run. Do not claim full kernel link success until the run's final result and logs show Image, vmlinux, the `qcom_wdt_probe` symbol, and modules complete.
-
-
+Even a successful generic CI Image/modules build uses `defconfig`; it is not a deployable handset build because it does not use the saved device configuration. No generic CI artifact is approved for flashing.
 
 ## Last build attempt
 
