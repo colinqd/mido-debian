@@ -9,7 +9,6 @@ on:
       - "patches/**"
   workflow_dispatch:
 
-# Push and pull_request events for the same head branch share one run group.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
@@ -40,6 +39,7 @@ jobs:
 
       - name: Fetch exact pinned kernel source
         run: |
+          set -euo pipefail
           git init kernel
           git -C kernel remote add origin https://github.com/msm8953-mainline/linux.git
           git -C kernel fetch --depth=1 origin "$KERNEL_COMMIT"
@@ -50,6 +50,7 @@ jobs:
 
       - name: Apply MSM8953 watchdog binding and DTS patches
         run: |
+          set -euo pipefail
           git -C kernel apply ../patches/0001-dt-bindings-watchdog-qcom-wdt-add-msm8953.patch
           git -C kernel apply ../patches/0002-arm64-dts-qcom-msm8953-add-apss-watchdog.patch
           git -C kernel diff --check
@@ -57,6 +58,7 @@ jobs:
       - name: Configure ARM64 Qualcomm watchdog
         working-directory: kernel
         run: |
+          set -euo pipefail
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" defconfig
           ./scripts/config --enable ARCH_QCOM
           ./scripts/config --enable WATCHDOG
@@ -64,9 +66,6 @@ jobs:
           ./scripts/config --disable LOCALVERSION_AUTO
           ./scripts/config --set-str LOCALVERSION "-mido-kpss-ci"
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
-          # kernelrelease reads include/config/auto.conf, not .config.
-          # Run the Kconfig synchronization target directly; full "prepare"
-          # also builds architecture preparation artifacts that are irrelevant here.
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" syncconfig
           echo "Synchronized local-version settings:"
           grep -E '^CONFIG_LOCALVERSION=' include/config/auto.conf
@@ -78,11 +77,11 @@ jobs:
           grep -qx 'CONFIG_QCOM_WDT=y' .config
           grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-ci"' .config
           grep -qx '# CONFIG_LOCALVERSION_AUTO is not set' .config
-          grep -E '^(CONFIG_LOCALVERSION=|# CONFIG_LOCALVERSION_AUTO)' .config
 
       - name: Verify isolated kernel release
         working-directory: kernel
         run: |
+          set -euo pipefail
           release="$(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
           echo "kernelrelease=$release"
           test "$release" = "6.16.3-mido-kpss-ci"
@@ -93,6 +92,7 @@ jobs:
       - name: Compile the pinned Qualcomm watchdog driver
         working-directory: kernel
         run: |
+          set -euo pipefail
           make -j2 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" drivers/watchdog/qcom-wdt.o
           test -s drivers/watchdog/qcom-wdt.o
           file drivers/watchdog/qcom-wdt.o
@@ -100,6 +100,7 @@ jobs:
 
       - name: Install DT schema validator
         run: |
+          set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/dtschema-venv"
           "$RUNNER_TEMP/dtschema-venv/bin/python" -m pip install --upgrade pip dtschema
           echo "$RUNNER_TEMP/dtschema-venv/bin" >> "$GITHUB_PATH"
@@ -107,14 +108,14 @@ jobs:
       - name: Validate Qualcomm watchdog binding
         working-directory: kernel
         run: |
+          set -euo pipefail
           make ARCH="$ARCH" dt_binding_check \
             DT_SCHEMA_FILES=Documentation/devicetree/bindings/watchdog/qcom-wdt.yaml
 
       - name: Build and validate the mido watchdog DTB
         working-directory: kernel
         run: |
-          # Top-level Kbuild's %.dtb rule prepends arch/arm64/boot/dts,
-          # so include the qcom/ subdirectory but not the full source path.
+          set -euo pipefail
           dtb_target=qcom/msm8953-xiaomi-mido.dtb
           dtb_path=arch/arm64/boot/dts/$dtb_target
           make -j2 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" "$dtb_target"
@@ -127,16 +128,18 @@ jobs:
       - name: Link full ARM64 kernel Image and build modules (CI config only)
         working-directory: kernel
         run: |
+          set -euo pipefail
           make -j2 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" Image modules
           image=arch/arm64/boot/Image
           test -s "$image"
           test -s vmlinux
-          aarch64-linux-gnu-nm vmlinux | grep -Eq '[[:space:]][tT] qcom_wdt_probe          release="$(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
-          echo "CI kernel release: $release"
-          echo "CI Image size: $(stat -c '%s' "$image") bytes"
-          sha256sum "$image" vmlinux
-
+          symbol_table="$(aarch64-linux-gnu-nm vmlinux)"
+          printf '%s\n' "$symbol_table" | grep -Eq '[[:space:]][tT] qcom_wdt_probe$'
           release="$(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
+          test "$release" = "6.16.3-mido-kpss-ci"
+          module_count="$(find . -type f -name '*.ko' | wc -l)"
+          test "$module_count" -gt 0
           echo "CI kernel release: $release"
           echo "CI Image size: $(stat -c '%s' "$image") bytes"
+          echo "CI module count: $module_count"
           sha256sum "$image" vmlinux
