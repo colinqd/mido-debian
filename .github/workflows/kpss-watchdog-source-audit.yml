@@ -132,6 +132,7 @@ jobs:
           test -s "$image"
           test -s vmlinux
           aarch64-linux-gnu-nm vmlinux | grep -Eq '[[:space:]][tT] qcom_wdt_probe
-          echo "CI kernel release: $(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
+          release="$(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
+          echo "CI kernel release: $release"
           echo "CI Image size: $(stat -c '%s' "$image") bytes"
           sha256sum "$image" vmlinux
