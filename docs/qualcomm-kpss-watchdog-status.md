@@ -16,7 +16,7 @@ This document records the last captured build attempt and subsequent source-leve
 
 ## Remote CI results
 
-Latest branch HEAD: `74a4b011be8559cd7379ca066c4b7aea77c8fb33`.
+Latest fully green static-validation run remains #59 (`50542700804`). The corrected generic full Image/modules audit is Run #76 (`50653538221`); its result is pending.
 
 GitHub Actions run #59 (`50542700804`) completed successfully with all steps green:
 - Exact pinned kernel source fetch and both MSM8953 candidate patch applications.
