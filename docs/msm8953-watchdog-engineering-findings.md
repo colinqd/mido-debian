@@ -1,7 +1,7 @@
 # MSM8953 Qualcomm KPSS watchdog — engineering findings
 
-Date: 2026-12-19
-Status: CI static validation passed for the driver object, patched binding and mido DTB; not full-device-config-built or device-validated.
+Date: 2026-12-20 UTC
+Status: CI static validation passed for the driver object, patched binding and mido DTB; generic full Image/modules audit is being re-run; not full-device-config-built or device-validated.
 
 ## 1. Source baseline audit
 
@@ -130,9 +130,7 @@ Two candidate patches are stored in this repository under `patches/`. Latest Git
 
 ## 6. CI verification record
 
-Latest branch HEAD: `74a4b011be8559cd7379ca066c4b7aea77c8fb33`.
-
-Run #59 (`50542700804`) completed successfully. The strict kernelrelease was `6.16.3-mido-kpss-ci`. The AArch64 relocatable driver object SHA-256 was `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
+Run #59 (`50542700804`) remains the latest fully green static-validation run. The strict kernelrelease was `6.16.3-mido-kpss-ci`. The AArch64 relocatable driver object SHA-256 was `593c776d5ad4d866f5512ff9f604736f0c649c3034f0affbceb5c0095d859552`.
 
 The decoded mido DTB node:
 
@@ -149,13 +147,15 @@ This corresponds to Bark SPI 3 / rising edge, Bite SPI 4 / level high, and the r
 
 DTC printed warnings for duplicate unit addresses on existing I2C/SPI pairs (`0x78b7000`, `0x7af5000`, `0x7af6000`) and a single-child CAMSS `ports/port@0` graph node. None referred to the watchdog node. These warnings were retained in the CI log; they were not suppressed.
 
-CI uses a generic ARM64 defconfig configured for Qualcomm/watchdog, not the phone's original kernel configuration. It compiles one driver object and one board DTB; it does not build a complete handset kernel Image/modules deployment bundle or test hardware watchdog behavior.
+CI uses a generic ARM64 defconfig configured for Qualcomm/watchdog, not the phone's original kernel configuration. It does not replace the handset-config Image/modules build or test hardware watchdog behavior.
+
+Runs #73 (`50543413876`) and #75 (`50582894270`) passed the source, driver, binding and DTB stages and produced extensive module-link output, but failed in the final shell audit with an unterminated single-quoted qcom_wdt_probe grep command. The Run #75 workflow also had a duplicated kernelrelease/Image reporting block concatenated onto that malformed line. The workflow was rewritten in commit `0d564785913eed4b09c10d8213afba62c3f1259e`; its final shell block passed local `bash -n` syntax validation and now checks Image, vmlinux, the exact probe symbol, kernelrelease, module count and artifact hashes. Run #76 (`50653538221`) is the corrected generic full-build rerun; its outcome is pending.
 
 ## 7. Full device build input
 
 The saved original handset config was copied on 2026-12-18 from `/boot/config-6.16.3-calicocat-msm8953+` to `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+`. The recorded size is 206,597 bytes and SHA-256 is `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
 
-The different WDT test config at `/home/colin/src/mido-commit-probe/.config` had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb`; it must not be confused with the original stock config. The original file bytes are not stored in this repository/conversation file set, so they must be supplied and hash-verified before a full device-config build. The ongoing full Image/modules CI job uses a generic defconfig only and cannot replace this input.
+The different WDT test config at `/home/colin/src/mido-commit-probe/.config` had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb`; it must not be confused with the original stock config. The original file bytes are not stored in this repository/conversation file set, so they must be supplied and hash-verified before a full device-config build. The ongoing Run #76 full Image/modules CI job uses a generic defconfig only and cannot replace this input.
 
 ## 8. References
 
