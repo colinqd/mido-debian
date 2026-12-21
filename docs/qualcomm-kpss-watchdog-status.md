@@ -1,6 +1,6 @@
 # Qualcomm KPSS watchdog integration — audit status
 
-**Status: DRIVER/DT STATIC CI PASSED; GENERIC FULL IMAGE/MODULES AUDIT RE-RUN IN PROGRESS; FULL DEVICE-CONFIG BUILD AND HARDWARE VALIDATION PENDING.**
+**Status: DRIVER/DT STATIC CI PASSED; GENERIC FULL IMAGE/MODULES BUILD REACHED FINAL AUDIT BUT FAILED ON A PIPEFAIL/SIGPIPE ASSERTION BUG; DEVICE-CONFIG BUILD AND HARDWARE VALIDATION PENDING.**
 This document records the last captured build attempt and subsequent source-level audit. It is not a claim that the hardware watchdog works.
 
 ## Target and source baseline
@@ -51,20 +51,26 @@ Run #4 (`50458974856`) separately passed the original qcom-wdt.o build and upstr
 
 ## Full CI Image/modules audit
 
-Run #73 (`50543413876`) passed all source, config, driver, binding and mido-DTB checks, then emitted extensive module-link output during `make Image modules`. The job's final shell audit failed with `unexpected EOF` because the probe-symbol `grep -Eq` expression had an unterminated single quote. The log did not report a kernel compiler/linker error.
+Run #73 (`50543413876`) and Run #75 (`50582894270`) passed source, driver, binding and mido-DTB stages and emitted extensive module-link output, but each failed in its final shell block due to malformed quoting. These were workflow audit-script failures, not reported compiler/linker errors.
 
-Run #75 (`50582894270`, workflow source at commit `515d987900f20368fecd3c6c8a7860138c3de414`) passed the source fetch, patch application, Kconfig, kernelrelease, driver-object, binding and mido-DTB steps. Its final Image/modules step again ended with `unexpected EOF while looking for matching `''`. Inspection of the exact workflow file showed the qcom_wdt_probe grep line had been concatenated with a following `release=` assignment, and the kernelrelease/Image reporting block was duplicated. The log reached extensive `LD [M]` module-link output before the shell parser failure; the final Image/vmlinux, probe-symbol, kernelrelease and module-count assertions therefore cannot be claimed as passed.
+Run #76 (`50653538221`) used the corrected quoting and completed every step through binding validation and mido DTB build. The `make Image modules` command then produced extensive `LD [M]` output and reached the symbol assertion. The job failed with:
 
-The workflow was corrected in commit `0d564785913eed4b09c10d8213afba62c3f1259e`:
-- Replaced the malformed final shell fragment with a clean, single-pass audit block.
-- Enabled `set -euo pipefail` for the full-build step.
-- Captures the `nm` symbol table, checks the exact `qcom_wdt_probe` symbol, verifies the isolated release, confirms at least one `.ko` exists, and prints artifact size/hash evidence.
-- Removed the duplicated kernelrelease/Image reporting commands.
-- The final shell block passed a local `bash -n` check.
+```
+printf: write error: Broken pipe
+```
 
-Run #76 (`50653538221`) was triggered by that workflow correction and is currently running. Its final result and job logs must be reviewed before marking generic Image/modules CI complete.
+Root cause: the step runs with `set -euo pipefail`; the expression `printf ... | grep -q ...` causes `grep -q` to exit immediately after a match, closing the pipe while `printf` is still writing the large symbol table. With `pipefail`, the producer's SIGPIPE makes the pipeline fail. This is a shell-check implementation defect, not evidence of a kernel build failure.
 
-Even a successful generic CI Image/modules build uses `defconfig`; it is not a deployable handset build because it does not use the saved device configuration. No generic CI artifact is approved for flashing.
+Workflow commit `9009dfb50c452c2b22e6e2749aff72095ee2b0df` removes the pipeline. It writes `aarch64-linux-gnu-nm vmlinux` to `$RUNNER_TEMP/vmlinux.nm` and runs `grep -Eq` against that file. The complete final shell fragment passed `bash -n`, and a separate symbol-assertion simulation passed under `set -euo pipefail`.
+
+The next pushed workflow run must still confirm:
+- non-empty `arch/arm64/boot/Image` and `vmlinux`;
+- exact `qcom_wdt_probe` symbol presence;
+- kernelrelease exactly `6.16.3-mido-kpss-ci`;
+- a nonzero count of generated `.ko` files;
+- Image and vmlinux SHA-256 outputs.
+
+Do not mark generic Image/modules CI complete until those checks all pass in one completed run. Even a successful generic CI Image/modules build uses `defconfig`; it is not a deployable handset build because it does not use the saved device configuration. No generic CI artifact is approved for flashing.
 
 ## Last build attempt
 
