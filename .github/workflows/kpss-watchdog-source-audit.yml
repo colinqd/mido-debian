@@ -135,15 +135,7 @@ jobs:
           test -s vmlinux
           nm_output="$RUNNER_TEMP/vmlinux.nm"
           aarch64-linux-gnu-nm vmlinux > "$nm_output"
-          grep -Eq '[[:space:]][tT] qcom_wdt_probe          release="$(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
-          test "$release" = "6.16.3-mido-kpss-ci"
-          module_count="$(find . -type f -name '*.ko' | wc -l)"
-          test "$module_count" -gt 0
-          echo "CI kernel release: $release"
-          echo "CI Image size: $(stat -c '%s' "$image") bytes"
-          echo "CI module count: $module_count"
-          sha256sum "$image" vmlinux
- "$nm_output"
+          grep -Eq '[[:space:]][tT] qcom_wdt_probe([[:space:]]|$)' "$nm_output"
           release="$(LOCALVERSION= make -s ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
           test "$release" = "6.16.3-mido-kpss-ci"
           module_count="$(find . -type f -name '*.ko' | wc -l)"
