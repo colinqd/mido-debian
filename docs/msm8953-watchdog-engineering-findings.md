@@ -155,9 +155,20 @@ Runs #73 (`50543413876`) and #75 (`50582894270`) passed the source, driver, bind
 
 The saved original handset config was copied on 2026-12-18 from `/boot/config-6.16.3-calicocat-msm8953+` to `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+`. The recorded size is 206,597 bytes and SHA-256 is `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
 
-The different WDT test config at `/home/colin/src/mido-commit-probe/.config` had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb`; it must not be confused with the original stock config. The original file bytes are not stored in this repository/conversation file set, so they must be supplied and hash-verified before a full device-config build. The ongoing Run #76 full Image/modules CI job uses a generic defconfig only and cannot replace this input.
+The different WDT test config at `/home/colin/src/mido-commit-probe/.config` had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb`; it must not be confused with the original stock config. The original file bytes are not stored in this repository/conversation file set, so they must be supplied and hash-verified before a full device-config build. The ongoing Run #81 full Image/modules CI job uses a generic defconfig only and cannot replace this input.
 
-## 8. References
+## 8. Historical preparation archive — superseded
+
+The two archived `mido-wdt-prep` ZIP files were inspected on 2026-12-21. They are historical preparation material, not an approved build path for the current MSM8953 candidate:
+
+- Their DTS patch modifies `msm8953-xiaomi-mido.dts` (board-level) and uses the generic `qcom,kpss-wdt` compatible, rather than the current SoC-level `msm8953.dtsi` integration and the MSM8953-specific `qcom,apss-wdt-msm8953` compatible plus generic fallback.
+- The old README deliberately omits Bark/Bite interrupt wiring because the IRQ route had not then been established. The current candidate uses the later MSM8953-specific downstream evidence for Bark SPI 3 rising-edge and Bite SPI 4 level-high. This remains a static candidate pending handset validation.
+- The archive's `mido-wdt.config` is only 60 bytes and contains three watchdog Kconfig lines; it is not the handset's original configuration.
+- The old build script checks out the pinned commit into a persistent `$HOME/src/linux-mido-wdt` tree and edits its working `.config`. It does not implement the current config-hash gate, disposable Linux-filesystem build snapshot, or the reviewed two-patch sequence.
+
+Do not reuse that archived script/config/DT patch to produce a deployment kernel. Use the repository's current candidate patches and a separately verified copy of the original handset config.
+
+## 9. References
 
 - MSM8953 mainline repository: https://github.com/msm8953-mainline/linux
 - Exact pinned source commit: https://github.com/msm8953-mainline/linux/commit/78b0b0eb78d0816d285d9e44d02cc35eba66fe40
