@@ -53,7 +53,7 @@ Run #4 (`50458974856`) separately passed the original qcom-wdt.o build and upstr
 
 Run #73 (`50543413876`) and Run #75 (`50582894270`) passed source, driver, binding and mido-DTB stages and emitted extensive module-link output, but their final shell checks failed due to malformed quoting.
 
-Run #76 (`50653538221`) passed all static steps and produced extensive module-link output, then failed at the symbol assertion with `printf: write error: Broken pipe`. The cause was `printf ... | grep -q ...` under `set -o pipefail`: grep exits as soon as it finds the symbol, closing the pipe while printf is still writing. This is a shell-check defect, not evidence of a kernel compiler/linker failure.
+Run #76 (`50653538221`) passed all static steps and produced extensive module-link output, then failed at the symbol assertion with `printf: write error: Broken pipe`. The script had already returned successfully from `make Image modules`, passed the non-empty `Image` and `vmlinux` checks, and generated the `nm` symbol table before this failure. The cause was `printf ... | grep -q ...` under `set -o pipefail`: grep exits as soon as it finds the symbol, closing the pipe while printf is still writing. The observed SIGPIPE therefore strongly suggests that the symbol pattern matched, but the pipeline as a whole failed under `pipefail`, so the symbol assertion is not counted as a completed check until Run #81 confirms it without a pipe. This is a shell-check defect, not evidence of a kernel compiler/linker failure.
 
 Run #77 (`50711938332`) failed before any job steps were created because an attempted narrow text replacement left the workflow file malformed. It is not a kernel build result.
 
