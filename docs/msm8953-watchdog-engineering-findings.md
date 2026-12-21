@@ -1,7 +1,7 @@
 # MSM8953 Qualcomm KPSS watchdog — engineering findings
 
-Date: 2026-12-20 UTC
-Status: CI static validation passed for the driver object, patched binding and mido DTB; generic full Image/modules audit is being re-run; not full-device-config-built or device-validated.
+Date: 2026-12-21 UTC
+Status: CI static validation passed for the driver object, patched binding and mido DTB; generic full Image/modules reached its final symbol assertion but failed on a pipefail/SIGPIPE shell-check defect. Device-config build and hardware validation remain pending.
 
 ## 1. Source baseline audit
 
@@ -149,7 +149,7 @@ DTC printed warnings for duplicate unit addresses on existing I2C/SPI pairs (`0x
 
 CI uses a generic ARM64 defconfig configured for Qualcomm/watchdog, not the phone's original kernel configuration. It does not replace the handset-config Image/modules build or test hardware watchdog behavior.
 
-Runs #73 (`50543413876`) and #75 (`50582894270`) passed the source, driver, binding and DTB stages and produced extensive module-link output, but failed in the final shell audit with an unterminated single-quoted qcom_wdt_probe grep command. The Run #75 workflow also had a duplicated kernelrelease/Image reporting block concatenated onto that malformed line. The workflow was rewritten in commit `0d564785913eed4b09c10d8213afba62c3f1259e`; its final shell block passed local `bash -n` syntax validation and now checks Image, vmlinux, the exact probe symbol, kernelrelease, module count and artifact hashes. Run #76 (`50653538221`) is the corrected generic full-build rerun; its outcome is pending.
+Runs #73 (`50543413876`) and #75 (`50582894270`) passed the source, driver, binding and DTB stages and produced extensive module-link output, but failed due to malformed quoting in the final shell assertion. Run #76 (`50653538221`) passed all preceding stages and produced extensive module-link output, then failed with `printf: write error: Broken pipe`. The cause is `printf ... | grep -q ...` under `set -o pipefail`: grep exits once the symbol matches, so printf receives SIGPIPE. Workflow commit `9009dfb50c452c2b22e6e2749aff72095ee2b0df` removes the pipeline, saves nm output to `$RUNNER_TEMP/vmlinux.nm`, then greps the file. The final shell block passes local `bash -n` and an isolated assertion simulation; a fresh CI run must still verify Image/vmlinux, qcom_wdt_probe, kernelrelease, module count, and artifact hashes.
 
 ## 7. Full device build input
 
