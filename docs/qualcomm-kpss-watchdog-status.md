@@ -1,6 +1,6 @@
 # Qualcomm KPSS watchdog integration — audit status
 
-**Status: DRIVER/DT STATIC CI PASSED; GENERIC FULL IMAGE/MODULES BUILD REACHED FINAL AUDIT BUT FAILED ON A PIPEFAIL/SIGPIPE ASSERTION BUG; DEVICE-CONFIG BUILD AND HARDWARE VALIDATION PENDING.**
+**Status: DRIVER/DT STATIC CI PASSED; GENERIC FULL IMAGE/MODULES RE-RUN QUEUED AFTER FINAL-AUDIT FIX; DEVICE-CONFIG BUILD AND HARDWARE VALIDATION PENDING.**
 This document records the last captured build attempt and subsequent source-level audit. It is not a claim that the hardware watchdog works.
 
 ## Target and source baseline
@@ -51,26 +51,22 @@ Run #4 (`50458974856`) separately passed the original qcom-wdt.o build and upstr
 
 ## Full CI Image/modules audit
 
-Run #73 (`50543413876`) and Run #75 (`50582894270`) passed source, driver, binding and mido-DTB stages and emitted extensive module-link output, but each failed in its final shell block due to malformed quoting. These were workflow audit-script failures, not reported compiler/linker errors.
+Run #73 (`50543413876`) and Run #75 (`50582894270`) passed source, driver, binding and mido-DTB stages and emitted extensive module-link output, but their final shell checks failed due to malformed quoting.
 
-Run #76 (`50653538221`) used the corrected quoting and completed every step through binding validation and mido DTB build. The `make Image modules` command then produced extensive `LD [M]` output and reached the symbol assertion. The job failed with:
+Run #76 (`50653538221`) passed all static steps and produced extensive module-link output, then failed at the symbol assertion with `printf: write error: Broken pipe`. The cause was `printf ... | grep -q ...` under `set -o pipefail`: grep exits as soon as it finds the symbol, closing the pipe while printf is still writing. This is a shell-check defect, not evidence of a kernel compiler/linker failure.
 
-```
-printf: write error: Broken pipe
-```
+Run #77 (`50711938332`) failed before any job steps were created because an attempted narrow text replacement left the workflow file malformed. It is not a kernel build result.
 
-Root cause: the step runs with `set -euo pipefail`; the expression `printf ... | grep -q ...` causes `grep -q` to exit immediately after a match, closing the pipe while `printf` is still writing the large symbol table. With `pipefail`, the producer's SIGPIPE makes the pipeline fail. This is a shell-check implementation defect, not evidence of a kernel build failure.
+The final workflow step has now been rebuilt in full in commit `51ccabe92ef0d0f60856c4f2189df428a7c3b846`. It writes the `nm` output to `$RUNNER_TEMP/vmlinux.nm` and checks the file directly using `grep -Eq`, with no producer/consumer pipeline. The regex is `[[:space:]][tT] qcom_wdt_probe([[:space:]]|$)`. The full shell fragment passed `bash -n`; a simulation of the symbol assertion passed with `set -euo pipefail`. GitHub has accepted the corrected workflow and queued Run #81 (`50712129160`).
 
-Workflow commit `9009dfb50c452c2b22e6e2749aff72095ee2b0df` removes the pipeline. It writes `aarch64-linux-gnu-nm vmlinux` to `$RUNNER_TEMP/vmlinux.nm` and runs `grep -Eq` against that file. The complete final shell fragment passed `bash -n`, and a separate symbol-assertion simulation passed under `set -euo pipefail`.
-
-The next pushed workflow run must still confirm:
+Run #81 must still prove, in one completed job:
 - non-empty `arch/arm64/boot/Image` and `vmlinux`;
 - exact `qcom_wdt_probe` symbol presence;
 - kernelrelease exactly `6.16.3-mido-kpss-ci`;
 - a nonzero count of generated `.ko` files;
 - Image and vmlinux SHA-256 outputs.
 
-Do not mark generic Image/modules CI complete until those checks all pass in one completed run. Even a successful generic CI Image/modules build uses `defconfig`; it is not a deployable handset build because it does not use the saved device configuration. No generic CI artifact is approved for flashing.
+Do not mark generic Image/modules CI complete until those checks all pass. Even a successful generic CI Image/modules build uses `defconfig`; it is not a deployable handset build because it does not use the saved device configuration. No generic CI artifact is approved for flashing.
 
 ## Last build attempt
 
