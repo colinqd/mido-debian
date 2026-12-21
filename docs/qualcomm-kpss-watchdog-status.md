@@ -159,7 +159,7 @@ The prior device/Windows transcript records the original configuration copied fr
 
 The separate WDT test worktree config had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb`. It is not the original device config. Do not use it as a substitute without proving its provenance and intended base.
 
-The original 206 KB config's raw bytes are not currently available in this repository or conversation files. The hash alone cannot reconstruct it. The full target build must wait until the exact file is supplied and verified against the recorded SHA-256.
+A further retrieval audit on 2026-12-21 searched the conversation and Library metadata for the exact filename, recorded hash and file size; no original config file was found. Both retained `mido-wdt-prep` ZIP archives were also materialized and inspected: they contain only the DTS patch, README, build script and 60-byte `mido-wdt.config`, not the original 206 KB handset config. The previous transcripts confirm that the original file existed on the user's D: drive and was copied from `/boot`, but they preserve only its path, size and hash—not the file bytes. The hash alone cannot reconstruct it. The full target build must wait until the exact file is supplied and verified against the recorded SHA-256.
 
 ## Required engineering work before any deployment
 
