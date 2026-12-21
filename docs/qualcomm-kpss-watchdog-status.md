@@ -59,7 +59,7 @@ Run #77 (`50711938332`) failed before any job steps were created because an atte
 
 The final workflow step has now been rebuilt in full in commit `51ccabe92ef0d0f60856c4f2189df428a7c3b846`. It writes the `nm` output to `$RUNNER_TEMP/vmlinux.nm` and checks the file directly using `grep -Eq`, with no producer/consumer pipeline. The regex is `[[:space:]][tT] qcom_wdt_probe([[:space:]]|$)`. The full shell fragment passed `bash -n`; a simulation of the symbol assertion passed with `set -euo pipefail`. GitHub has accepted the corrected workflow and queued Run #81 (`50712129160`).
 
-Run #81 must still prove, in one completed job:
+Run #81 (`50712129160`) has passed the driver, binding and mido-DTB checks and is currently executing the full Image/modules step. Run #76's corresponding build phase ran from 17:00:20 to 17:53:15 UTC (about 53 minutes) before reaching its shell assertion; the current duration is therefore consistent with the prior run. Run #81 must still prove, in one completed job:
 - non-empty `arch/arm64/boot/Image` and `vmlinux`;
 - exact `qcom_wdt_probe` symbol presence;
 - kernelrelease exactly `6.16.3-mido-kpss-ci`;
