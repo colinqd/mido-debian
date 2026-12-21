@@ -21,7 +21,7 @@ The generic full-kernel workflow has exposed several final-shell-audit defects a
 
 The original handset kernel config was recorded at:
 
-`D:\\mido-debian\\config-6.16.3-calicocat-msm8953+`
+`D:\mido-debian\config-6.16.3-calicocat-msm8953+`
 
 Recorded size: **206,597 bytes**  
 Recorded SHA-256: `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`
