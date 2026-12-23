@@ -16,7 +16,7 @@ This document records the last captured build attempt and subsequent source-leve
 
 ## Remote CI results
 
-Latest static-validation run #59 (`50542700804`) passed. Generic full ARM64 Image/modules audit Run #81 (`50712129160`) completed successfully. Strengthened Kconfig and full Image/modules run #82 (`51247218078`) also completed successfully across all 12 steps. Run #83 (`51259709713`) is queued after adding a Bash syntax check for the handset build script, `CONFIG_MODULES=y` assertion, `scripts/**` path trigger, and consistent empty `LOCALVERSION` across the complete CI build.
+Latest static-validation run #59 (`50542700804`) passed. Generic full ARM64 Image/modules audit Run #81 (`50712129160`) completed successfully. Strengthened Kconfig and full Image/modules run #82 (`51247218078`) also completed successfully across all 12 steps. Run #83 (`51259709713`) completed successfully with all 15 job steps green. It added and passed the Bash syntax check for the handset build script, confirmed `CONFIG_MODULES=y`, fetched the exact pinned source, applied both patches, compiled the driver, validated the binding and mido DTB, and linked generic CI-config Image/modules. The workflow now watches `scripts/**` and exports empty `LOCALVERSION` for the full CI build.
 
 GitHub Actions run #59 (`50542700804`) completed successfully with all steps green:
 - Exact pinned kernel source fetch and both MSM8953 candidate patch applications.
