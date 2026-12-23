@@ -74,10 +74,12 @@ The original config file bytes are not present in this repository or the current
 
 ### Kconfig
 
-- `drivers/watchdog/Kconfig` places `QCOM_WDT` inside `if WATCHDOG`.
-- `QCOM_WDT` depends on `HAS_IOMEM` and `ARCH_QCOM || COMPILE_TEST`, and selects `WATCHDOG_CORE`.
-- The failed v3 `.config` had `CONFIG_WATCHDOG` disabled; therefore the driver could not be selected.
-- Explicitly enable `CONFIG_WATCHDOG=y` and `CONFIG_QCOM_WDT=y`, then verify Kconfig's resolved `.config`. Do not force `COMPILE_TEST` as a workaround.
+- The exact pinned `drivers/watchdog/Kconfig` places `QCOM_WDT` inside `if WATCHDOG`; it depends on `HAS_IOMEM` and `ARCH_QCOM || COMPILE_TEST`, and selects `WATCHDOG_CORE`.
+- The ARM64 target must resolve `CONFIG_ARCH_QCOM=y`, `CONFIG_WATCHDOG=y`, and `CONFIG_QCOM_WDT=y`. `HAS_IOMEM` is an architecture capability, not a workaround to force manually. Do not force `COMPILE_TEST` on the handset.
+- The driver uses Device Tree matching and the common clock framework (`devm_clk_get_enabled`), so the target audit must also verify `CONFIG_OF=y` and `CONFIG_COMMON_CLK=y` after `olddefconfig`; do not silently force unrelated platform symbols if the handset baseline does not resolve them.
+- Build `QCOM_WDT` as `=y` for the controlled first boot, so watchdog support is present in the kernel image and does not depend on loading a module from the root filesystem. Confirm `CONFIG_WATCHDOG_CORE=y` after Kconfig resolution.
+- `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED` defaults to `y` under `WATCHDOG`; retain and verify this behavior so a watchdog already enabled by firmware is serviced during userspace startup. Do not enable `CONFIG_WATCHDOG_NOWAYOUT` as part of this integration: it changes stop/close semantics and is not required for probe or reset validation.
+- The failed v3 `.config` had `CONFIG_WATCHDOG` disabled; therefore the driver could not be selected. Explicitly enable the three target symbols above, run `olddefconfig`, and assert the resolved values in the generated config. Do not assume a `scripts/config` request succeeded without checking the final `.config` and `include/config/auto.conf`.
 
 ### Kernel release suffix
 
