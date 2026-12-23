@@ -48,6 +48,20 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 - DTC printed warnings for several existing duplicate I2C/SPI unit addresses and a single-child CAMSS graph node. No warning referenced the new watchdog node, and schema validation succeeded. Record these warnings; do not silently suppress them.
 - The passing workflow uses a CI defconfig and compiles one driver object plus the mido DTB. It is not a full handset kernel build and does not provide a deployable Image/modules/config bundle. No phone-side test or boot action was performed.
 
+### Guarded handset-config build script
+
+The prepared script is `scripts/build-mido-watchdog-kernel.sh`. After the original config file is made available and its SHA-256 matches the recorded value, the intended invocation is:
+
+```bash
+JOBS=2 CROSS_COMPILE=aarch64-linux-gnu- \\
+  bash scripts/build-mido-watchdog-kernel.sh \\
+  /path/to/config-6.16.3-calicocat-msm8953+ \\
+  /path/to/clean-pinned-kernel-clone \\
+  /home/colin/mido-wdt-target-build
+```
+
+The kernel clone must be clean and at the pinned commit; the script applies the candidate patches to that clone and uses a separate output directory. Do not pass the user's modified worktree. The output directory must be empty. The script exports an empty `LOCALVERSION` for all Kbuild stages, writes a build manifest and effective-config diff, and performs no device-side action. A CI `bash -n` assertion is still pending.
+
 ### Original handset config required for the final build
 
 The prior device/Windows transcript records the original config being copied from the phone's `/boot/config-6.16.3-calicocat-msm8953+` to `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+`. The captured file size is 206,597 bytes and its SHA-256 is `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
