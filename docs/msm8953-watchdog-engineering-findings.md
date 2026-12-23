@@ -78,6 +78,8 @@ qcom,wdt@b017000 {
 
 This is strong evidence for the watchdog base address and IRQ ordering: 3 = Bark, 4 = Bite. Legacy flags value zero does not establish a modern GIC trigger type.
 
+A November 2026 MSM8953 downstream integration series supplies the modern trigger-type evidence used by the candidate DTS: Bark SPI 3 rising-edge and Bite SPI 4 level-high, with the 32 kHz sleep clock. The candidate node passes binding validation, DTB compilation and GIC-cell decoding in CI. The downstream series is not merged into the pinned upstream baseline, and static DT validation does not prove the physical interrupt behavior on this handset; hardware acceptance remains mandatory.
+
 ### Mainline driver behavior at the exact pinned commit
 
 The exact branch driver has these KPSS register offsets:
