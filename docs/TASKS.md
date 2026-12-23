@@ -53,10 +53,10 @@ The exact pinned source already contains Qualcomm watchdog Bark pretimeout suppo
 The prepared script is `scripts/build-mido-watchdog-kernel.sh`. After the original config file is made available and its SHA-256 matches the recorded value, the intended invocation is:
 
 ```bash
-JOBS=2 CROSS_COMPILE=aarch64-linux-gnu- \\
-  bash scripts/build-mido-watchdog-kernel.sh \\
-  /path/to/config-6.16.3-calicocat-msm8953+ \\
-  /path/to/clean-pinned-kernel-clone \\
+JOBS=2 CROSS_COMPILE=aarch64-linux-gnu- \
+  bash scripts/build-mido-watchdog-kernel.sh \
+  /path/to/config-6.16.3-calicocat-msm8953+ \
+  /path/to/clean-pinned-kernel-clone \
   /home/colin/mido-wdt-target-build
 ```
 
