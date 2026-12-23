@@ -22,6 +22,8 @@ EXPECTED_KERNEL_RELEASE="6.16.3-mido-kpss-wdt"
 ARCH="${ARCH:-arm64}"
 CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 JOBS="${JOBS:-2}"
+# Keep SCM-derived "+" suffix out of every Kbuild invocation, not just the probe.
+export LOCALVERSION=
 
 [[ "$ARCH" == arm64 ]] || { echo "FATAL: ARCH must be arm64" >&2; exit 1; }
 [[ -f "$KERNEL_SRC/Makefile" && -f "$KERNEL_SRC/scripts/config" ]] || {
