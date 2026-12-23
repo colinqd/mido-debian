@@ -16,7 +16,7 @@ This document records the last captured build attempt and subsequent source-leve
 
 ## Remote CI results
 
-Latest static-validation run #59 (`50542700804`) passed. Generic full ARM64 Image/modules audit Run #81 (`50712129160`) also completed successfully.
+Latest static-validation run #59 (`50542700804`) passed. Generic full ARM64 Image/modules audit Run #81 (`50712129160`) completed successfully. Strengthened Kconfig assertion run #82 (`51247218078`) has passed its configuration step; full Image/modules linking remains in progress.
 
 GitHub Actions run #59 (`50542700804`) completed successfully with all steps green:
 - Exact pinned kernel source fetch and both MSM8953 candidate patch applications.
