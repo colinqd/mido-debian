@@ -95,9 +95,9 @@ The original config file bytes are not present in this repository or the current
 - The driver requests only IRQ index 0 for Bark/pretimeout notification. It does not register a second Linux Bite ISR.
 - The binding permits one or two KPSS interrupt entries and describes them as Bark then Bite.
 - The MSM8953 SoC DTS sets `interrupt-parent = <&intc>`; its GIC node has `#interrupt-cells = <3>`.
-- The mido board DTS currently has no watchdog node.
-- Downstream MSM8953 Android DTS evidence maps IRQ 3 to Bark and IRQ 4 to Bite, but uses legacy flags 0. This does not prove the correct modern GIC trigger type.
-- Do not add an unverified trigger flag or commit a watchdog node until the interrupt type is supported by platform evidence and the compiled DTB passes schema and cell inspection.
+- The unmodified mido board DTS had no watchdog node; the candidate patch adds it at the MSM8953 SoC level.
+- A November 2026 MSM8953 downstream integration series explicitly identifies Bark as SPI 3 / rising-edge and Bite as SPI 4 / level-high, with the 32 kHz sleep clock. The candidate DTS adopts those trigger types. This is stronger platform evidence than the legacy Android DTS (which records IRQ numbers but uses legacy flags 0), but it is still downstream evidence rather than an upstream-merged specification.
+- The candidate node now passes patched binding validation, DTB compilation, and decoded GIC-cell inspection in CI. This validates the encoded representation, not the electrical/interrupt behavior on the handset; real Bark/Bite behavior remains a hardware acceptance item.
 
 ## Safety constraints
 
