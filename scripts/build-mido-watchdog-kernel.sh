@@ -13,15 +13,15 @@ usage() {
 CONFIG_INPUT="$(realpath -e "$1")"
 KERNEL_SRC="$(realpath -e "$2")"
 OUT_DIR="$(realpath -m "$3")"
-REPO_ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 EXPECTED_CONFIG_SHA256="20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a"
 EXPECTED_CONFIG_SIZE=206597
 EXPECTED_KERNEL_COMMIT="78b0b0eb78d0816d285d9e44d02cc35eba66fe40"
 EXPECTED_KERNEL_RELEASE="6.16.3-mido-kpss-wdt"
-ARCH="\${ARCH:-arm64}"
-CROSS_COMPILE="\${CROSS_COMPILE:-aarch64-linux-gnu-}"
-JOBS="\${JOBS:-2}"
+ARCH="${ARCH:-arm64}"
+CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
+JOBS="${JOBS:-2}"
 
 [[ "$ARCH" == arm64 ]] || { echo "FATAL: ARCH must be arm64" >&2; exit 1; }
 [[ -f "$KERNEL_SRC/Makefile" && -f "$KERNEL_SRC/scripts/config" ]] || {
@@ -95,7 +95,7 @@ DTB="$BUILD_DIR/arch/arm64/boot/dts/qcom/msm8953-xiaomi-mido.dtb"
 [[ -s "$IMAGE" && -s "$BUILD_DIR/vmlinux" && -s "$DTB" ]] || {
     echo "FATAL: required Image/vmlinux/DTB output missing" >&2; exit 1;
 }
-"\${CROSS_COMPILE}nm" "$BUILD_DIR/vmlinux" > "$OUT_DIR/vmlinux.nm"
+"${CROSS_COMPILE}nm" "$BUILD_DIR/vmlinux" > "$OUT_DIR/vmlinux.nm"
 grep -Eq '[[:space:]][tT] qcom_wdt_probe([[:space:]]|$)' "$OUT_DIR/vmlinux.nm"
 module_count="$(find "$BUILD_DIR" -type f -name '*.ko' | wc -l)"
 [[ "$module_count" -gt 0 ]]
