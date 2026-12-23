@@ -1,6 +1,6 @@
 # Qualcomm KPSS watchdog integration — audit status
 
-**Status: DRIVER/DT STATIC CI PASSED; GENERIC FULL IMAGE/MODULES RE-RUN QUEUED AFTER FINAL-AUDIT FIX; DEVICE-CONFIG BUILD AND HARDWARE VALIDATION PENDING.**
+**Status: DRIVER/DT STATIC CI AND GENERIC ARM64 IMAGE/MODULES CI PASSED; ORIGINAL HANDSET CONFIG BUILD AND HARDWARE VALIDATION PENDING.**
 This document records the last captured build attempt and subsequent source-level audit. It is not a claim that the hardware watchdog works.
 
 ## Target and source baseline
@@ -16,7 +16,7 @@ This document records the last captured build attempt and subsequent source-leve
 
 ## Remote CI results
 
-Latest fully green static-validation run remains #59 (`50542700804`). The corrected generic full Image/modules audit is Run #76 (`50653538221`); its result is pending.
+Latest static-validation run #59 (`50542700804`) passed. Generic full ARM64 Image/modules audit Run #81 (`50712129160`) also completed successfully.
 
 GitHub Actions run #59 (`50542700804`) completed successfully with all steps green:
 - Exact pinned kernel source fetch and both MSM8953 candidate patch applications.
@@ -59,14 +59,7 @@ Run #77 (`50711938332`) failed before any job steps were created because an atte
 
 The final workflow step has now been rebuilt in full in commit `51ccabe92ef0d0f60856c4f2189df428a7c3b846`. It writes the `nm` output to `$RUNNER_TEMP/vmlinux.nm` and checks the file directly using `grep -Eq`, with no producer/consumer pipeline. The regex is `[[:space:]][tT] qcom_wdt_probe([[:space:]]|$)`. The full shell fragment passed `bash -n`; a simulation of the symbol assertion passed with `set -euo pipefail`. GitHub has accepted the corrected workflow and queued Run #81 (`50712129160`).
 
-Run #81 (`50712129160`) has passed the driver, binding and mido-DTB checks and is currently executing the full Image/modules step. Run #76's corresponding build phase ran from 17:00:20 to 17:53:15 UTC (about 53 minutes) before reaching its shell assertion; the current duration is therefore consistent with the prior run. Run #81 must still prove, in one completed job:
-- non-empty `arch/arm64/boot/Image` and `vmlinux`;
-- exact `qcom_wdt_probe` symbol presence;
-- kernelrelease exactly `6.16.3-mido-kpss-ci`;
-- a nonzero count of generated `.ko` files;
-- Image and vmlinux SHA-256 outputs.
-
-Do not mark generic Image/modules CI complete until those checks all pass. Even a successful generic CI Image/modules build uses `defconfig`; it is not a deployable handset build because it does not use the saved device configuration. No generic CI artifact is approved for flashing.
+Run #81 (`50712129160`, workflow commit `51ccabe92ef0d0f60856c4f2189df428a7c3b846`) completed successfully. The job passed all 12 steps, including non-empty `Image` and `vmlinux`, exact `qcom_wdt_probe` symbol presence, kernelrelease `6.16.3-mido-kpss-ci`, and 1,388 generated `.ko` files. Image size: 48,523,776 bytes. Image SHA-256: `a965f550fdc32a2ef6621f26cf89d7505d03305cc3e1977c5a517816a2b03b82`; vmlinux SHA-256: `ecd06041e21b4d23965fb777f3af1b64f6240475b3693490590a6ecb3bcb2b67`. This closes the generic ARM64 full Image/modules CI gate. The run uses CI `defconfig`, not the original handset config; it is not a deployable mido image and must not be flashed.
 
 ## Last build attempt
 
