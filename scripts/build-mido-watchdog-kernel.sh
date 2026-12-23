@@ -77,7 +77,7 @@ require_y() {
         echo "FATAL: CONFIG_$1 absent from synchronized auto.conf" >&2; exit 1;
     }
 }
-for symbol in ARCH_QCOM WATCHDOG WATCHDOG_CORE QCOM_WDT OF COMMON_CLK WATCHDOG_HANDLE_BOOT_ENABLED; do
+for symbol in ARCH_QCOM WATCHDOG WATCHDOG_CORE QCOM_WDT OF COMMON_CLK WATCHDOG_HANDLE_BOOT_ENABLED MODULES; do
     require_y "$symbol"
 done
 ! grep -qx 'CONFIG_WATCHDOG_NOWAYOUT=y' "$BUILD_DIR/.config"
