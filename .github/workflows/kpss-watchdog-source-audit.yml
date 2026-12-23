@@ -75,6 +75,11 @@ jobs:
           grep -qx 'CONFIG_ARCH_QCOM=y' .config
           grep -qx 'CONFIG_WATCHDOG=y' .config
           grep -qx 'CONFIG_QCOM_WDT=y' .config
+          grep -qx 'CONFIG_WATCHDOG_CORE=y' .config
+          grep -qx 'CONFIG_OF=y' .config
+          grep -qx 'CONFIG_COMMON_CLK=y' .config
+          grep -qx 'CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y' .config
+          ! grep -qx 'CONFIG_WATCHDOG_NOWAYOUT=y' .config
           grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-ci"' .config
           grep -qx '# CONFIG_LOCALVERSION_AUTO is not set' .config
 
