@@ -1,6 +1,6 @@
 # Qualcomm KPSS watchdog integration — audit status
 
-**Status: DRIVER/DT STATIC CI AND GENERIC ARM64 IMAGE/MODULES CI PASSED; ORIGINAL HANDSET CONFIG BUILD AND HARDWARE VALIDATION PENDING.**
+**Status: DRIVER/DT STATIC CI AND GENERIC ARM64 IMAGE/MODULES CI PASSED; ORIGINAL HANDSET CONFIG RECEIVED AND HASH-VERIFIED; TARGET BUILD AND HARDWARE VALIDATION PENDING.**
 This document records the last captured build attempt and subsequent source-level audit. It is not a claim that the hardware watchdog works.
 
 ## Target and source baseline
@@ -146,13 +146,25 @@ Not demonstrated:
 
 A prior userspace open/kick/stop check is not proof of hardware reset functionality. The earlier no-kick observation did not produce a reset and must not be repeated against this unverified build.
 
-## Original handset config prerequisite
+## Original handset config — received and verified
 
-The prior device/Windows transcript records the original configuration copied from `/boot/config-6.16.3-calicocat-msm8953+` to `D:\\mido-debian\\config-6.16.3-calicocat-msm8953+`. Recorded size: 206,597 bytes. Recorded SHA-256: `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
+The user supplied the original file `config-6.16.3-calicocat-msm8953+` on 2026-12-24. The mounted file was read and hashed directly:
 
-The separate WDT test worktree config had SHA-256 `08d129a7224af157daaa5d189b396fe91b8f850f1497cfa5ad4fb9242d6079fb`. It is not the original device config. Do not use it as a substitute without proving its provenance and intended base.
+```
+size:   206597 bytes
+SHA256: 20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a
+```
 
-A further retrieval audit on 2026-12-21 searched the conversation and Library metadata for the exact filename, recorded hash and file size; no original config file was found. Both retained `mido-wdt-prep` ZIP archives were also materialized and inspected: they contain only the DTS patch, README, build script and 60-byte `mido-wdt.config`, not the original 206 KB handset config. The previous transcripts confirm that the original file existed on the user's D: drive and was copied from `/boot`, but they preserve only its path, size and hash—not the file bytes. The hash alone cannot reconstruct it. The full target build must wait until the exact file is supplied and verified against the recorded SHA-256.
+Both values exactly match the prior phone/Windows transcript for `/boot/config-6.16.3-calicocat-msm8953+`; this closes the original-config provenance/input gate.
+
+Selected config facts from the supplied file:
+
+- `CONFIG_ARM64=y`, `CONFIG_ARCH_QCOM=y`, `CONFIG_OF=y`, `CONFIG_COMMON_CLK=y`, and `CONFIG_MODULES=y`.
+- `CONFIG_WATCHDOG` is explicitly not set; `CONFIG_WATCHDOG_CORE`, `CONFIG_QCOM_WDT`, and `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED` are absent from the saved config. The guarded build must enable the required watchdog options and verify their resolved values after `olddefconfig`/ `syncconfig`.
+- Original `CONFIG_LOCALVERSION="-calicocat-msm8953"`; `CONFIG_LOCALVERSION_AUTO` is disabled. The prepared script deliberately changes the build copy to `-mido-kpss-wdt` and exports an empty environment `LOCALVERSION` for all Kbuild invocations, then asserts exact `kernelrelease`.
+- The supplied config is not modified. The build script checks its size and SHA-256 before and after the build.
+
+The target build is now unblocked by the missing input, but has **not yet been executed**. The next technical action is to run `scripts/build-mido-watchdog-kernel.sh` with this exact config, a clean disposable clone at pinned commit `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`, and a new empty output directory. Then audit Image/modules/DTB, module vermagic, sizes, hashes, boot layout and rollback. The uploaded config should not be committed to the public repository solely to trigger CI without explicit approval. No phone-side action is authorized or implied by this config upload.
 
 ## Required engineering work before any deployment
 
