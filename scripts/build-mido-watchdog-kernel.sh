@@ -18,7 +18,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXPECTED_CONFIG_SHA256="20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a"
 EXPECTED_CONFIG_SIZE=206597
 EXPECTED_KERNEL_COMMIT="78b0b0eb78d0816d285d9e44d02cc35eba66fe40"
-EXPECTED_KERNEL_RELEASE="6.16.3-mido-kpss-wdt"
+EXPECTED_KERNEL_RELEASE="6.16.3-mido-kpss-wdt-sysfs"
 ARCH="${ARCH:-arm64}"
 CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 JOBS="${JOBS:-2}"
@@ -65,8 +65,9 @@ cp -- "$CONFIG_INPUT" "$BUILD_DIR/.config"
 "$KERNEL_SRC/scripts/config" --file "$BUILD_DIR/.config" \
     --enable ARCH_QCOM --enable WATCHDOG --enable QCOM_WDT \
     --enable OF --enable COMMON_CLK --enable WATCHDOG_HANDLE_BOOT_ENABLED \
+    --enable WATCHDOG_SYSFS \
     --disable WATCHDOG_NOWAYOUT --disable LOCALVERSION_AUTO \
-    --set-str LOCALVERSION "-mido-kpss-wdt"
+    --set-str LOCALVERSION "-mido-kpss-wdt-sysfs"
 
 make -C "$KERNEL_SRC" O="$BUILD_DIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
 make -C "$KERNEL_SRC" O="$BUILD_DIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" syncconfig
@@ -79,11 +80,12 @@ require_y() {
         echo "FATAL: CONFIG_$1 absent from synchronized auto.conf" >&2; exit 1;
     }
 }
-for symbol in ARCH_QCOM WATCHDOG WATCHDOG_CORE QCOM_WDT OF COMMON_CLK WATCHDOG_HANDLE_BOOT_ENABLED MODULES; do
+for symbol in ARCH_QCOM WATCHDOG WATCHDOG_CORE WATCHDOG_SYSFS QCOM_WDT OF COMMON_CLK WATCHDOG_HANDLE_BOOT_ENABLED MODULES; do
     require_y "$symbol"
 done
 ! grep -qx 'CONFIG_WATCHDOG_NOWAYOUT=y' "$BUILD_DIR/.config"
-grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-wdt"' "$BUILD_DIR/.config"
+grep -qx 'CONFIG_WATCHDOG_SYSFS=y' "$BUILD_DIR/.config"
+grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-wdt-sysfs"' "$BUILD_DIR/.config"
 ! grep -qx 'CONFIG_LOCALVERSION_AUTO=y' "$BUILD_DIR/.config"
 
 release="$(LOCALVERSION= make -s -C "$KERNEL_SRC" O="$BUILD_DIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
