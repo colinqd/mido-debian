@@ -38,7 +38,23 @@ The audit uses the pinned Linux source commit `78b0b0eb78d0816d285d9e44d02cc35eb
 - The ISR calls `watchdog_notify_pretimeout()`. The source path is present and the IRQ handler is registered, but the physical Bark interrupt has not been observed.
 - The sysfs `status=0x8000` value is the `WDIOF_PRETIMEOUT` capability flag. In this pinned kernel, the watchdog core adds this flag when `CONFIG_WATCHDOG_HRTIMER_PRETIMEOUT` is enabled. It is not evidence that a pretimeout event fired or that the watchdog is active. Since this Qualcomm driver advertises native pretimeout support, the core's hrtimer fallback is cancelled for this device.
 
-**Audit conclusion:** no definite mismatch has been found in the verified clock, counter arithmetic, KPSS register offsets, or IRQ registration path. The Bark failure remains an unresolved hardware-path observation, not a proven source defect. The next useful step is a targeted, read-only inspection of the live register values and effective IRQ configuration during a deliberately bounded run, after the test procedure is reviewed. Do not repeat the previous 30-second test unchanged.
+### Follow-up audit — vendor implementation and WDT_STS semantics
+
+A further comparison was made against Qualcomm's MSM8953 vendor kernel sources:
+
+- The vendor MSM8953 device tree describes the same APSS watchdog block at `0xb017000`, with Bark on GIC SPI 3 and Bite on SPI 4. It configures an 11-second Bark interval, a 10-second pet interval, IPI ping, and the `qcom,wakeup-enable` property.
+- The vendor `watchdog_v2.c` uses the same KPSS register offsets. Its status-counter helper reads `(WDT_STS >> 1) & 0xFFFFF`; its boot-status fallback checks bit 0. This is consistent with treating bits 20:1 as the running counter and bit 0 as an expired-status flag in that implementation. `WDT_STS` is therefore not a Bark-IRQ event counter.
+- The vendor driver requests the Bark IRQ with rising-edge trigger semantics. Its enable-register bit 1 is set only when the separate `qcom,wakeup-enable` property is present; it is not the ordinary Bark interrupt enable.
+- The upstream fix `a4f3407c41605d14f09e490045d0609990cd5d94` explicitly documents bit 1 as a wakeup-interrupt control, not a Bark enable. It also records that setting it as part of Bark support can prevent pretimeout notification and/or watchdog Bite. The pinned mainline driver correctly enables only bit 0. Do not add bit 1 as a speculative fix.
+- A November 2026 MSM8953 mainline DTS patch describes Bark SPI 3 as rising-edge, Bite SPI 4 as level-high, and the 32 kHz sleep clock. Those values match the live watchdog node already observed on the handset.
+
+### Device-tree provenance correction
+
+The pinned upstream files `msm8953.dtsi`, `msm8953-xiaomi-mido.dts`, and `msm8953-xiaomi-common.dtsi` at commit `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` do **not** contain a `watchdog@b017000` node. However, the deployed DTB and the handset's live device tree do contain that node with the previously verified compatible, register range, interrupts, and clock.
+
+Therefore, the watchdog node was supplied by a build-time DTS modification or overlay outside those three pinned upstream files. The exact originating diff has not yet been independently recovered. The original worktree's user-modified DTS file is protected and must not be overwritten; the provenance gap must be resolved from that preserved source before any DTS cleanup or replacement.
+
+**Audit conclusion:** the Bark trigger type, GIC mapping, clock, counter arithmetic, and generic driver IRQ registration path have no demonstrated mismatch. Vendor sources confirm the register model and the distinction between wakeup bit 1 and normal Bark handling. The Bark failure remains an unresolved hardware-path observation, not a proven source defect. Do not change the driver or add enable bits without new evidence.
 
 ## Safety and recovery
 
@@ -54,3 +70,11 @@ The audit uses the pinned Linux source commit `78b0b0eb78d0816d285d9e44d02cc35eb
 - Kernel release: `6.16.3-mido-kpss-wdt-sysfs`.
 - Original handset config SHA-256: `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
 - The original config's raw contents are not committed.
+
+## Source references
+
+- [Pinned mainline qcom-wdt.c](https://github.com/torvalds/linux/blob/78b0b0eb78d0816d285d9e44d02cc35eba66fe40/drivers/watchdog/qcom-wdt.c)
+- [Qualcomm MSM8953 vendor device tree](https://android.googlesource.com/kernel/msm/+/f492c5d87df6daa7c010dd4d14a7f34da06d9757/arch/arm64/boot/dts/qcom/msm8953.dtsi)
+- [Qualcomm vendor watchdog_v2.c](https://android.googlesource.com/kernel/msm/+/7b459140379bdbbd665998db1fab170ebfb269e7/drivers/soc/qcom/watchdog_v2.c)
+- [Upstream removal of incorrect WDT enable bit usage](https://github.com/torvalds/linux/commit/a4f3407c41605d14f09e490045d0609990cd5d94)
+- [MSM8953 mainline APSS watchdog DTS patch](https://github.com/salaman/tsv-lineage/blob/774d94258b9556d51c25b72d5330ee59de8f4f46/patches/kernel/mainline/msm8953-mainline/0024-arm64-dts-qcom-msm8953-add-the-APSS-watchdog.patch)
