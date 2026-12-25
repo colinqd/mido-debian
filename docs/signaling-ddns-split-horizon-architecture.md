@@ -12,7 +12,7 @@
 核心目标：
 - Wi-Fi 接入后自动发现并记录 LAN 地址、默认路由和接口状态。
 - 监测公网出口 IPv4/IPv6 的变化。
-- 通过独立的 PODDNS 服务维护公网 DNS 记录；PODDNS 的具体产品/服务及 API 尚待确认。
+- 通过腾讯云 DNSPod（腾讯云 API 3.0）维护公网 DNS 记录。
 - 内网 DNS 将同一 FQDN 覆盖为手机 LAN 地址。
 - 信令服务通过 TLS/WSS 提供节点注册、心跳、会话协商和 ICE candidate 交换。
 - 无法建立 P2P 直连时，允许配置 TURN/中继路径。
@@ -53,16 +53,25 @@
 - 地址变化需稳定观察/去抖后才触发 DNS 更新，避免接口抖动造成频繁写记录。
 - 公网 IPv6 只有在全球单播、路由可达、入站防火墙允许且服务正确监听时才发布。
 
-### 3.3 PODDNS Adapter
+### 3.3 Tencent Cloud DNSPod Adapter
 
-PODDNS 的准确服务名称、部署位置、接口协议和 API 文档尚未提供，因此先定义 provider-neutral 接口，不臆造 API：
+公网 DNS provider 确定为腾讯云 DNSPod，使用腾讯云 DNSPod API 3.0（API Version `2021-03-23`），不使用旧版 DNSPod API 2.0 Token 接口。
 
+核心接口：
+- `DescribeRecordList`：按域名列出现有记录，发现目标子域名、记录类型、线路和 RecordId。
+- `DescribeRecord`：读取指定记录详情。
+- `ModifyDynamicDNS`：更新已有动态 DNS 记录，参数包括 `Domain`、`RecordId`、`RecordLine`（或 `RecordLineId`）、`SubDomain`、`Value`，可选 `TTL`。该接口适合 DDNS 更新，避免每次地址变化都删除再创建记录。
+- `ModifyRecord`：仅在确实需要调整记录属性时使用；常规 IP 更新优先使用 `ModifyDynamicDNS`。
+
+API endpoint：`https://dnspod.tencentcloudapi.com`。API 3.0 采用腾讯云公共签名鉴权。凭证应使用专用子账号/CAM 身份及最小权限策略，仅允许目标 DNSPod 域名/记录所需操作；SecretId/SecretKey 存放在 root-only 配置文件或 systemd credentials 中，绝不提交 Git 或写入日志。不要在设备上使用拥有整个腾讯云账户权限的主密钥，除非权限模型确认无法提供更窄授权。
+
+Provider-neutral 接口仍保留：
 - `GetRecord(name, type)`
 - `UpsertRecord(name, type, value, ttl)`
 - `VerifyRecord(name, type, expectedValue)`
 - `GetProviderHealth()`
 
-适配器只负责公网 DNS provider 操作。API token 采用最小权限，只允许目标 zone/记录的必要修改；密钥 root-only 保存，不写日志、不放进 Git。
+适配器内部将通用操作映射到 DNSPod API 3.0，并保存目标记录的 RecordId、线路 ID/名称和记录类型。若目标记录不存在，默认报告配置错误并停止写入；只有显式启用 bootstrap 模式时才创建记录，避免误建重复记录。
 
 ### 3.4 DNS Reconciler
 
@@ -122,13 +131,13 @@ PODDNS 的准确服务名称、部署位置、接口协议和 API 文档尚未�
 ## 7. 建议实施阶段
 
 ### Phase 0 — 环境盘点（只读）
-确认路由器 DNS 能否设置本地记录、DHCP 下发的 resolver、LAN 网段和手机地址分配方式；确认公网 IPv4/IPv6、CGNAT 和端口转发能力；确认 PODDNS 的准确身份及 API 文档。
+确认路由器 DNS 能否设置本地记录、DHCP 下发的 resolver、LAN 网段和手机地址分配方式；确认公网 IPv4/IPv6、CGNAT 和端口转发能力；确认 DNSPod 域名记录、API 最小权限凭证和内网 DNS 覆盖能力。
 
 ### Phase 1 — 网络发现与状态报告
 实现只读探测：LAN 地址、路由、DNS resolver、公网地址、CGNAT 风险、网络连通性。先不写 DNS。
 
 ### Phase 2 — DNS 对账
-实现 PODDNS Adapter 和公网记录对账；实现路由器本地覆盖更新流程。先 dry-run，再启用写入。更新后分别从 LAN 和外网 resolver 验证同一 FQDN 返回不同答案。
+实现 DNSPod API 3.0 Adapter 和公网记录对账；实现路由器本地覆盖更新流程。先 dry-run，再启用写入。更新后分别从 LAN 和外网 resolver 验证同一 FQDN 返回不同答案。
 
 ### Phase 3 — 信令服务
 部署 WSS、节点注册/心跳、会话协商和 ICE candidate 交换；实现 systemd 和健康检查。
@@ -141,7 +150,7 @@ PODDNS 的准确服务名称、部署位置、接口协议和 API 文档尚未�
 
 ## 8. 当前未决输入（不阻塞架构设计）
 
-- PODDNS 的准确服务名称、URL 或项目地址，以及它是托管服务、路由器插件还是自托管软件。
+- DNSPod 中实际托管的域名、目标子域名及预先创建的 A/AAAA 记录；
 - 用户实际拥有的域名及目标子域名（后续实施时提供；不要把凭证写入仓库）。
 - 路由器型号/固件及本地 DNS 覆盖能力。
 - WAN IPv4 是否公网、是否 CGNAT；是否有全球 IPv6。
@@ -151,7 +160,7 @@ PODDNS 的准确服务名称、部署位置、接口协议和 API 文档尚未�
 
 - 同一 FQDN 在 LAN resolver 返回手机 LAN 地址，在公共 resolver 返回公网入口地址。
 - 地址变化后自动对账，更新成功可复核；无变化时不产生多余写入。
-- PODDNS 暂时不可用时信令服务仍可运行，DNS 状态明确告警。
+- DNSPod API 暂时不可用时信令服务仍可运行，DNS 状态明确告警。
 - 外网入口经过真实外网连通性验证；CGNAT 场景具备隧道/中继后备。
 - WSS 客户端可注册、心跳、交换 ICE 信息；直连失败可按设计回退到 TURN/中继。
 - 服务在设备重启和 Wi-Fi 短时中断后自动恢复。
