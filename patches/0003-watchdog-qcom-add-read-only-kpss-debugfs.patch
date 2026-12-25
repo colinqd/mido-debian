@@ -44,7 +44,7 @@ diff --git a/drivers/watchdog/qcom-wdt.c b/drivers/watchdog/qcom-wdt.c
 +	u32 sts = readl(wdt_addr(wdt, WDT_STS));
 +
 +	seq_printf(s, "watchdog_active: %u\n",
-+		   watchdog_active(&wdt->wdd));
++		   (unsigned int)watchdog_active(&wdt->wdd));
 +	seq_printf(s, "clock_rate_hz: %lu\n", wdt->rate);
 +	seq_printf(s, "WDT_EN: 0x%08x\n",
 +		   readl(wdt_addr(wdt, WDT_EN)));
