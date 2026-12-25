@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/mail"
 	"os"
 	"strings"
 )
@@ -77,8 +78,9 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.Device.Label) == "" {
 		return errors.New("device.label is required")
 	}
-	if strings.TrimSpace(c.Mailbox.Address) == "" || !strings.Contains(c.Mailbox.Address, "@") {
-		return errors.New("mailbox.address must be an email address")
+	address, err := mail.ParseAddress(c.Mailbox.Address)
+	if err != nil || address.Address != strings.TrimSpace(c.Mailbox.Address) {
+		return errors.New("mailbox.address must contain one plain email address")
 	}
 	if c.Mailbox.Auth != "oauth2" && c.Mailbox.Auth != "app_password" {
 		return errors.New("mailbox.auth must be oauth2 or app_password")
@@ -95,8 +97,11 @@ func (c Config) Validate() error {
 	if c.Runtime.MaxMessageSize < 1024 || c.Runtime.MaxMessageSize > 10<<20 {
 		return errors.New("runtime.max_message_size must be between 1024 and 10485760 bytes")
 	}
-	if c.Runtime.PollMinSeconds < 15 || c.Runtime.PollMaxSeconds < c.Runtime.PollMinSeconds {
+	if c.Runtime.PollMinSeconds < 15 || c.Runtime.PollMaxSeconds < c.Runtime.PollMinSeconds || c.Runtime.PollMaxSeconds > 3600 {
 		return errors.New("runtime polling interval is invalid")
+	}
+	if !c.Security.RequirePairedPeers {
+		return errors.New("security.require_paired_peers must be true")
 	}
 	seen := make(map[string]struct{}, len(c.Security.AllowedServices))
 	for _, service := range c.Security.AllowedServices {
@@ -113,8 +118,12 @@ func (c Config) Validate() error {
 }
 
 func validateEndpoint(name string, endpoint ServerEndpoint) error {
-	if strings.TrimSpace(endpoint.Host) == "" || net.ParseIP(endpoint.Host) == nil && !strings.Contains(endpoint.Host, ".") {
-		return fmt.Errorf("%s.host must be a hostname or IP address", name)
+	host := strings.TrimSpace(endpoint.Host)
+	if host == "" {
+		return fmt.Errorf("%s.host is required", name)
+	}
+	if net.ParseIP(host) == nil && !validHostname(host) {
+		return fmt.Errorf("%s.host must be a valid hostname or IP address", name)
 	}
 	if endpoint.Port < 1 || endpoint.Port > 65535 {
 		return fmt.Errorf("%s.port must be between 1 and 65535", name)
@@ -123,4 +132,21 @@ func validateEndpoint(name string, endpoint ServerEndpoint) error {
 		return fmt.Errorf("%s.tls must be true", name)
 	}
 	return nil
+}
+
+func validHostname(host string) bool {
+	if len(host) > 253 || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
