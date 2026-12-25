@@ -111,3 +111,23 @@ This selects the distinct release `6.16.3-mido-kpss-wdt-diag`, enables `CONFIG_D
 
 **Important status:** the diagnostic patch and build mode are committed but have not yet been compiled or tested. No diagnostic kernel has been installed or booted. Do not deploy it until a clean build succeeds and the patch is reviewed against the compiler output. The handset's currently running kernel and boot configuration remain untouched.
 
+
+
+### Follow-up audit — live clock phandle and counter-rate discrepancy (2026-12-25)
+
+The diagnostic kernel was subsequently built, installed, and booted on the handset. Its root-only read-only debugfs register view is available at `/sys/kernel/debug/b017000.watchdog/registers`. The earlier statement above that the diagnostic patch had not yet been compiled or booted is superseded by this follow-up.
+
+Live device-tree inspection confirms:
+
+- `/soc@0/watchdog@b017000/compatible`: `qcom,apss-wdt-msm8953`, `qcom,kpss-wdt`.
+- The watchdog `clocks` property contains phandle `0x43`.
+- `/clocks/sleep-clk` has the same phandle `0x43`, `compatible = "fixed-clock"`, `clock-frequency = <32768>`, and `#clock-cells = <0>`.
+- The clock framework reports `sleep-clk` enabled and prepared, with consumer `b017000.watchdog`, at 32768 Hz.
+
+This proves the live DT phandle association and the rate declared to Linux. It does **not** independently measure the physical clock signal at the watchdog block: `fixed-clock` is a declaration, not a hardware frequency counter.
+
+A safe userspace test opened `/dev/watchdog0`, sampled the read-only `WDT_STS` register six times over approximately 2.52 seconds, then stopped the watchdog with Magic Close. The vendor-documented counter field (bits 20:1) increased by 4515 counts, or approximately **1791.72 counts/s**. `WDT_EN` remained enabled during sampling, Bark/Bite thresholds remained 950272/983040, and the Bark IRQ count remained zero. The watchdog was cleanly stopped; no reset occurred.
+
+The Qualcomm vendor implementation reads the same `(WDT_STS >> 1) & 0xFFFFF` field and uses `WDT_HZ=32765` as its conversion basis. However, the original MSM8953 vendor DTS watchdog node at `0xb017000` does not declare a `clocks` property. The later mainline integration patch adds `clocks = <&sleep_clk>`, but its commit message is not independent silicon-level evidence for the physical clock path.
+
+**Current finding:** the live software clock declaration is 32768 Hz, while the measured WDT_STS field slope is about 1792 counts/s. The discrepancy is unresolved. Do not change the clock rate, watchdog driver, DT clock assignment, or enable bits based on this measurement alone. Do not run a no-feed/Bite test. Further work remains a static audit of the MSM8953 APSS watchdog clock path and register semantics; any additional handset test must remain short, read-only, and guarantee a final safe feed/Magic Close.
