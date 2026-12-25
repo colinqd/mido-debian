@@ -65,3 +65,30 @@ func TestRejectsMultipleJSONValues(t *testing.T) {
 		t.Fatal("expected trailing JSON value to be rejected")
 	}
 }
+
+func TestRejectsDisplayNameInMailboxAddress(t *testing.T) {
+	body := strings.Replace(validConfig, "device@example.invalid", "Device <device@example.invalid>", 1)
+	if _, err := Load(writeConfig(t, body)); err == nil {
+		t.Fatal("expected mailbox address with display name to be rejected")
+	}
+}
+
+func TestRejectsUnpairedPeerMode(t *testing.T) {
+	body := strings.Replace(validConfig, `"require_paired_peers": true`, `"require_paired_peers": false`, 1)
+	if _, err := Load(writeConfig(t, body)); err == nil {
+		t.Fatal("expected unpaired peer mode to be rejected")
+	}
+}
+
+func TestRejectsMalformedHostname(t *testing.T) {
+	body := strings.Replace(validConfig, "imap.example.invalid", "bad host.example.invalid", 1)
+	if _, err := Load(writeConfig(t, body)); err == nil {
+		t.Fatal("expected malformed hostname to be rejected")
+	}
+}
+
+func TestAllowsSingleLabelLocalHostname(t *testing.T) {
+	if !validHostname("mailpit") {
+		t.Fatal("expected single-label hostname to be valid for local test services")
+	}
+}
