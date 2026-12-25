@@ -92,3 +92,22 @@ A direct line-by-line review of Qualcomm's MSM8953 vendor `watchdog_v2.c` clarif
 
 **Result:** the vendor implementation confirms the rising-edge Bark trigger and the general timer programming model, but does not reveal a missing Bark enable step in the mainline driver. No driver or DTS change is justified yet. The remaining discriminating evidence would be a safe, read-only observation of the live KPSS counter and control/timer registers while the watchdog is active, correlated with the IRQ count. The existing userspace sysfs status files do not expose those hardware register values. This would require a deliberately designed diagnostic path; do not use raw `/dev/mem` access or run another no-feed/Bite test.
 
+### Phase 3 — read-only hardware diagnostic instrumentation prepared
+
+A separate opt-in patch, `0003-watchdog-qcom-add-read-only-kpss-debugfs.patch`, has been added for a diagnostic kernel build:
+
+- It exposes `WDT_EN`, `WDT_STS`, `WDT_BARK_TIME`, and `WDT_BITE_TIME` through a root-only debugfs file.
+- The file is read-only (`0400`); the implementation uses `readl()` only. It does not write watchdog registers, change timeout values, alter IRQ handling, or feed/stop the watchdog.
+- `WDT_STS` is sampled once per read and printed raw, with the vendor-documented bits 20:1 counter extraction and bit 0 shown separately. The other register reads are not an atomic hardware snapshot.
+- The entry is expected at `/sys/kernel/debug/b017000.watchdog/registers` when debugfs is mounted.
+
+The existing build script now has an opt-in diagnostic mode. On a clean pinned kernel clone and the original verified config, use:
+
+```bash
+MIDO_WDT_DIAGNOSTICS=1 scripts/build-mido-watchdog-kernel.sh ORIGINAL_CONFIG CLEAN_KERNEL_CLONE EMPTY_OUTPUT_DIR
+```
+
+This selects the distinct release `6.16.3-mido-kpss-wdt-diag`, enables `CONFIG_DEBUG_FS`, and applies patch 0003 after the existing binding and DTS patches. The default mode remains the previously tested `6.16.3-mido-kpss-wdt-sysfs` build.
+
+**Important status:** the diagnostic patch and build mode are committed but have not yet been compiled or tested. No diagnostic kernel has been installed or booted. Do not deploy it until a clean build succeeds and the patch is reviewed against the compiler output. The handset's currently running kernel and boot configuration remain untouched.
+
