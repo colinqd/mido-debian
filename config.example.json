@@ -8,7 +8,7 @@
     "imap": {
       "host": "imap.example.invalid",
       "port": 993,
-      "tls": true
+      "tls_mode": "implicit"
     },
     "smtp": {
       "host": "smtp.example.invalid",
