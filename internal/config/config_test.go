@@ -12,8 +12,8 @@ const validConfig = `{
   "mailbox": {
     "address": "device@example.invalid",
     "auth": "oauth2",
-    "imap": {"host": "imap.example.invalid", "port": 993, "tls": true},
-    "smtp": {"host": "smtp.example.invalid", "port": 465, "tls": true}
+    "imap": {"host": "imap.example.invalid", "port": 993, "tls_mode": "implicit"},
+    "smtp": {"host": "smtp.example.invalid", "port": 465, "tls_mode": "implicit"}
   },
   "runtime": {
     "state_dir": "/var/lib/mido-agent",
@@ -54,7 +54,7 @@ func TestRejectsUnknownFields(t *testing.T) {
 }
 
 func TestRejectsInsecureMailEndpoint(t *testing.T) {
-	body := strings.Replace(validConfig, `"tls": true`, `"tls": false`, 1)
+	body := strings.Replace(validConfig, `"tls_mode": "implicit"`, `"tls_mode": "none"`, 1)
 	if _, err := Load(writeConfig(t, body)); err == nil {
 		t.Fatal("expected TLS=false to be rejected")
 	}
