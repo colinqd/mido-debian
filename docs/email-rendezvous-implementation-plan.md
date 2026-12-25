@@ -1,0 +1,146 @@
+# ERCP v1 implementation plan
+
+Status: implementation planning; no runtime code deployed
+Branch: design/signaling-ddns-network-architecture
+Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
+
+## 1. Scope of the first software increment
+
+Build a development-host prototype that can:
+1. Load non-secret configuration and secrets from environment/systemd credentials.
+2. Generate or load a device identity without exposing private key material.
+3. Connect to one configured IMAP/SMTP mailbox using a provider adapter.
+4. Parse, validate, deduplicate, and persist ERCP envelopes.
+5. Exchange signed test messages between two separately provisioned test identities.
+6. Report mailbox connectivity and protocol state without printing message bodies or credentials.
+
+The first increment does not attempt P2P networking, arbitrary service forwarding, Android integration, or deployment to the handset. Those require the mailbox and identity foundation to pass tests first.
+
+## 2. Proposed repository layout
+
+cmd/mido-agent/              CLI entry point
+internal/config/             validated non-secret configuration
+internal/identity/           device ID and key lifecycle
+internal/ercp/               envelope schema, canonicalization, validation
+internal/mailbox/            provider-neutral interfaces and message model
+internal/mailbox/imap/       IMAP IDLE + UID polling adapter
+internal/mailbox/smtp/       SMTP submission adapter
+internal/store/              local state, dedupe and replay cache
+internal/session/            session state machine
+internal/transport/          future ICE/WebRTC abstraction
+internal/relay/              future TURN/relay abstraction
+deploy/systemd/              units and hardening examples
+docs/                         architecture and protocol documents
+
+Keep packages small and provider-specific behavior behind interfaces. No credentials, test mailbox addresses, real device IDs, or private keys belong in committed fixtures.
+
+## 3. Configuration model
+
+Non-secret configuration (TOML or YAML; choose one before implementation):
+- device label and generated DeviceID reference;
+- IMAP host, port, TLS mode, mailbox folder;
+- SMTP host, port, TLS mode, sender identity;
+- authentication mode (oauth2 or service-supported app password);
+- trusted peer public-key references and allowed service IDs;
+- polling fallback minimum/maximum interval;
+- message size, MIME depth, and session lifetime limits;
+- structured log level and state directory.
+
+Secrets are injected at runtime: OAuth access/refresh tokens or app password; private identity key; optional provider-specific client secret.
+Preferred production injection: systemd credentials or root-owned files with restrictive permissions. Environment variables may be used in local development only if not captured in logs or process diagnostics. Never commit real .env files.
+
+## 4. Interfaces before adapters
+
+Define interfaces first so provider changes do not alter protocol/session code:
+
+```go
+type Mailbox interface {
+    Wait(ctx context.Context) error
+    Fetch(ctx context.Context, cursor Cursor) ([]InboundMessage, Cursor, error)
+    Send(ctx context.Context, msg OutboundMessage) error
+    Health(ctx context.Context) ProviderHealth
+    Close() error
+}
+```
+
+The actual interface may be split into Receiver and Sender to support separate accounts or providers. Cursor must account for IMAP UIDVALIDITY and UID, not sequence numbers. All message handling is idempotent by message_id and nonce.
+
+Define additional boundaries: IdentityStore; EnvelopeCodec; StateStore; PeerAuthorizer; PeerTransport; RelayProvider. The transport and relay interfaces are future phases, not M0 dependencies.
+
+## 5. Security requirements
+
+- Do not implement custom cryptographic primitives or invent a signature encoding.
+- Freeze canonicalization and HPKE/AEAD suite in a separately reviewed protocol ADR before coding envelope cryptography.
+- Reject oversized messages before parsing; cap MIME nesting, attachment size, JSON depth and field lengths.
+- Verify sender signature against an already-paired key before accepting payload commands.
+- Bind signature to protocol version, sender, recipient, message type, message_id, session_id, created_at and expires_at.
+- Persist replay/deduplication state before acknowledging a command.
+- Treat From, Reply-To, display name, subject and routing headers as untrusted metadata.
+- Redact OAuth tokens, passwords, message bodies, SDP and private keys from logs.
+- Do not permit arbitrary destination IP/port forwarding. Services are symbolic IDs mapped to local allowlisted targets.
+- Do not expose administrative HTTP endpoints on LAN or WAN by default.
+
+## 6. Test strategy
+
+Unit tests: configuration validation and secret redaction; envelope schema and limits; signature success/failure and recipient mismatch; expired/future messages and clock skew; duplicate message_id and nonce replay; MIME multipart parsing; IMAP UIDVALIDITY reset and cursor recovery; session transition legality; service allowlist enforcement.
+
+Integration tests with a local test mail server: IMAP TLS login, IDLE notification, reconnect and UID polling fallback; SMTP submission and delivery to a second test mailbox; duplicate, delayed, reordered and malformed messages; provider authentication failure and temporary errors.
+
+Network tests (later phase): IPv4-only, IPv6-only and dual-stack; same LAN, endpoint-independent NAT, symmetric NAT, double NAT and UDP blocked; ICE direct and relay selected pairs; P2P survival after mailbox connection closes; Wi-Fi address change and ICE restart.
+
+No real credentials in CI. Initial CI should use a disposable local mail server. Integration credentials, if ever needed, must be repository Actions secrets and must not be printed.
+
+## 7. Milestones and exit criteria
+
+### M0 — Repository scaffold
+- Add package layout, module, config example with placeholders, Makefile and CI checks.
+- go test ./..., go vet ./..., formatting and secret scan pass.
+- No mailbox credentials or P2P dependencies yet.
+
+### M1 — Mailbox transport
+- Provider-neutral interface and one generic IMAP/SMTP implementation.
+- Local mail-server integration tests pass.
+- Gmail and Microsoft OAuth flows documented separately; do not claim support until tested against real test accounts.
+
+### M2 — ERCP identity and envelope
+- Protocol ADR approved.
+- Key generation, pairing import/export, signature/encryption and replay protection tests pass.
+- No untrusted email can execute a service action.
+
+### M3 — Presence and session coordination
+- Two test agents exchange presence, request, offer, answer and status messages.
+- Delayed/duplicate/out-of-order delivery is handled deterministically.
+
+### M4 — P2P data plane
+- WebRTC ICE and DataChannel connection between two test hosts.
+- TCP proxy only to allowlisted services.
+- Report selected address family and direct/relay path.
+
+### M5 — Relay fallback
+- Relay adapter tested against an available provider and quota policy.
+- No-provider and quota-exhaustion states fail closed and report accurately.
+
+### M6 — mido deployment
+- Cross-compile for handset's actual Debian architecture.
+- systemd hardening, restart behavior, storage and memory limits reviewed.
+- Deploy only after development-host integration tests pass and a separate device deployment plan is reviewed.
+
+## 8. Open engineering decisions
+
+- Confirm handset userspace architecture and available Go toolchain before selecting build target; do not infer solely from phone model.
+- Select Go version and dependency versions at scaffold time; pin modules and review maintenance/security posture.
+- Decide TOML versus YAML for configuration.
+- Select and document exact HPKE implementation and suite; illustrative primitive list is not a frozen cryptographic specification.
+- Determine one mailbox per device versus dedicated shared coordination mailbox; per-device accounts are safer for credential isolation.
+- Evaluate whether email-only SDP exchange has acceptable setup latency. If not, retain email for discovery/pairing and add a separate real-time signaling channel.
+- Select a third-party STUN service for testing; STUN is not a relay and cannot guarantee connectivity.
+- Select TURN provider only after testing actual free-tier limits and service terms.
+
+## 9. Non-goals for M0/M1
+
+- No DNSPod DDNS or split-horizon DNS requirement.
+- No public domain requirement.
+- No VPS purchase or self-hosted relay.
+- No kernel, watchdog, extlinux or boot changes.
+- No arbitrary LAN pivoting, SOCKS proxy, unrestricted port forwarding or root command execution.
+- No claim that P2P works through every NAT or that a free relay is permanently available.
