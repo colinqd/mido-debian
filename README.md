@@ -1,55 +1,56 @@
 # Debian on Redmi Note 4X (mido)
 
-This repository tracks Debian/Linux bring-up and Qualcomm KPSS watchdog integration for the Xiaomi Redmi Note 4X (`mido`), based on the Qualcomm MSM8953 / Snapdragon 625 SoC.
+This repository tracks Debian/Linux bring-up and Qualcomm KPSS watchdog integration for the Xiaomi Redmi Note 4X (`mido`), based on Qualcomm MSM8953 / Snapdragon 625.
 
-## Current status — 2026-12-24
+## Current handset status — 2026-12-25
 
-**The first handset-config kernel is now booted on the Redmi Note 4X. The Qualcomm platform driver is bound to the MSM8953 APSS watchdog device, and `/dev/watchdog0` is registered. The next build adds the watchdog sysfs interface for read-only parameter inspection.**
+The dedicated sysfs-enabled kernel has been booted successfully on the handset:
 
-### Confirmed on the handset
-
-- Running kernel: `6.16.3-mido-kpss-wdt`.
-- Device tree model and compatibility: Xiaomi Redmi Note 4X, `xiaomi,mido`, `qcom,msm8953`.
+- Running kernel: `6.16.3-mido-kpss-wdt-sysfs`.
 - Platform device: `/sys/bus/platform/devices/b017000.watchdog`.
 - Bound driver: `qcom_wdt`.
-- Device-tree compatibles: `qcom,apss-wdt-msm8953`, `qcom,kpss-wdt`.
-- Watchdog character devices: `/dev/watchdog` and `/dev/watchdog0`.
-- Root filesystem mounted from the expected ext4 partition; Wi-Fi and SSH operational.
+- Watchdog nodes: `/dev/watchdog`, `/dev/watchdog0`, and `/sys/class/watchdog/watchdog0`.
+- Wi-Fi and SSH remain operational.
+- The known-good fallback kernel remains installed. The extlinux default was restored to the older `Debian-Mido-KPSS-WDT` entry after the sysfs-kernel boot check; no further reboot is required for the current running kernel.
 
-### Next build: watchdog sysfs
+## Handset test results
 
-The first handset build did not enable `CONFIG_WATCHDOG_SYSFS`. The driver source in the pinned kernel gates the watchdog information attributes behind this option, explaining why the watchdog class directory currently exposes only the device metadata and no `identity`, `timeout`, or `nowayout` attributes.
+### Phase 1 — hardware start, keepalive, and Magic Close: PASS
 
-The build script now enables and verifies `CONFIG_WATCHDOG_SYSFS=y`, and assigns the separate release `6.16.3-mido-kpss-wdt-sysfs`. This keeps the currently bootable `6.16.3-mido-kpss-wdt` kernel intact as a known-good fallback. The original handset config remains local; its raw contents are not committed.
+A userspace test opened `/dev/watchdog0`, sent eight keepalive writes, and closed the device using the Magic Close character. The kernel reported the watchdog active while feeding and inactive after close.
 
-The next stage is to rebuild from the exact pinned source and verified original config, audit the resulting image/DTB/modules/initrd, then install the new version as a separate boot entry. No watchdog timeout, stop-feeding, or forced-reset test is authorized by this build step.
+This verifies the basic hardware watchdog start, ping, and stop path on the handset.
 
-### Historical static validation
+### Phase 2 — Bark pretimeout IRQ: INCONCLUSIVE
 
-The pinned Qualcomm watchdog driver and MSM8953 device-tree integration passed the earlier static binding and DTB validation. The candidate node describes register range `0x0b017000/0x1000`, Bark SPI 3 (rising edge), Bite SPI 4 (level high), and the MSM8953 sleep clock. These settings have now achieved driver binding on the handset; actual timeout and reset behavior remain unverified.
+The Bark IRQ is registered as IRQ 44 (`wdt_bark`), mapped to GIC hardware IRQ 35, with edge trigger configuration. The test allowed the 30-second watchdog to approach its 29-second Bark point, but the IRQ counter remained zero before the safety deadline. A final keepalive and Magic Close stopped the watchdog cleanly.
 
-## Handset build prerequisite
+This does **not** establish that the watchdog Bite/reset path is broken. It does mean the actual Bark event has not yet been demonstrated on this handset. No repeated timeout test or no-feed/Bite test is authorized by this audit.
 
-The original handset kernel config was recorded at:
+## Static source and device-tree audit
 
-`D:\mido-debian\config-6.16.3-calicocat-msm8953+`
+The audit uses the pinned Linux source commit `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`.
 
-Recorded size: **206,597 bytes**  
-Recorded SHA-256: `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`
+- The live device-tree clock phandle resolves to `/clocks/sleep-clk`, a `fixed-clock` at **32768 Hz**.
+- The KPSS register layout used by `qcom-wdt.c` is RST `0x4`, EN `0x8`, STS `0xc`, BARK_TIME `0x10`, and BITE_TIME `0x14`; these fit within the watchdog MMIO resource.
+- With timeout 30 seconds and pretimeout 1 second, the driver computes Bark count `29 × 32768 = 950272` and Bite count `30 × 32768 = 983040`. Both fit the KPSS 20-bit counter limit (`0xFFFFF`).
+- The driver requests interrupt index 0 as `wdt_bark`. It passes no hard-coded trigger flags, allowing the interrupt controller's device-tree trigger configuration to apply. The live IRQ is reported as edge-triggered.
+- The ISR calls `watchdog_notify_pretimeout()`. The source path is present and the IRQ handler is registered, but the physical Bark interrupt has not been observed.
+- The sysfs `status=0x8000` value is the `WDIOF_PRETIMEOUT` capability flag. In this pinned kernel, the watchdog core adds this flag when `CONFIG_WATCHDOG_HRTIMER_PRETIMEOUT` is enabled. It is not evidence that a pretimeout event fired or that the watchdog is active. Since this Qualcomm driver advertises native pretimeout support, the core's hrtimer fallback is cancelled for this device.
 
-The file's raw bytes are not available in this repository or the current conversation/library files. The separate WDT-test config and generic CI defconfig are not valid substitutes. The full target Image/modules build must use a copy of the exact original config and verify its SHA-256 before changing any options.
+**Audit conclusion:** no definite mismatch has been found in the verified clock, counter arithmetic, KPSS register offsets, or IRQ registration path. The Bark failure remains an unresolved hardware-path observation, not a proven source defect. The next useful step is a targeted, read-only inspection of the live register values and effective IRQ configuration during a deliberately bounded run, after the test procedure is reviewed. Do not repeat the previous 30-second test unchanged.
 
-## Safety
+## Safety and recovery
 
-- Do not flash or boot a generic CI artifact; it is not a handset-config deployment bundle.
-- Do not run another no-kick/Bite test against the unverified image.
-- Keep the known-good extlinux default entry `Debian` unchanged until the target build and recovery audit pass.
-- Preserve the user's original local source worktree and its two uncommitted changes.
-- No phone-side writes, default boot-entry changes, reflashing, or reboot have been performed by this audit work.
+- Do not run a no-feed/Bite test or deliberately force a reset without a separate explicit decision.
+- Do not change the extlinux default, flash another image, or reboot as part of this static audit.
+- Preserve the original source worktree and the user's two uncommitted changes.
+- Keep the known-good fallback boot entry available.
+- The current sysfs kernel has already booted successfully; no rebuild or redeployment is justified unless a concrete source/configuration defect is identified.
 
-## Source baseline
+## Build provenance
 
-Kernel source: https://github.com/msm8953-mainline/linux  
-Pinned commit: `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`
-
-This repository is an integration/audit workspace. It does not yet contain a validated, deployable watchdog-enabled handset kernel.
+- Kernel source commit: `78b0b0eb78d0816d285d9e44d02cc35eba66fe40`.
+- Kernel release: `6.16.3-mido-kpss-wdt-sysfs`.
+- Original handset config SHA-256: `20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a`.
+- The original config's raw contents are not committed.
