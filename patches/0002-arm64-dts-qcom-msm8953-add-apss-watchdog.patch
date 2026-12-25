@@ -1,0 +1,29 @@
+From: Watchdog integration audit
+Subject: [PATCH 2/2] arm64: dts: qcom: msm8953: describe the APSS watchdog
+
+Describe the MSM8953 APSS watchdog using the platform-specific IRQ
+configuration found in the 2026 MSM8953 integration patch series:
+Bark on SPI 3 (rising edge), Bite on SPI 4 (level high), clocked from
+the 32 kHz sleep clock.
+
+---
+ arch/arm64/boot/dts/qcom/msm8953.dtsi | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8953.dtsi b/arch/arm64/boot/dts/qcom/msm8953.dtsi
+--- a/arch/arm64/boot/dts/qcom/msm8953.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8953.dtsi
+@@ -2972,5 +2972,13 @@
+ 			#clock-cells = <1>;
+ 			#interconnect-cells = <1>;
+ 		};
+ 
++		watchdog@b017000 {
++			compatible = "qcom,apss-wdt-msm8953", "qcom,kpss-wdt";
++			reg = <0x0b017000 0x1000>;
++			interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&sleep_clk>;
++		};
++
+ 		cpr: power-controller@b018000 {

@@ -1,0 +1,99 @@
+From: Watchdog integration audit
+Subject: [PATCH] watchdog: qcom: add read-only KPSS register diagnostics
+
+Expose the KPSS watchdog control and timer registers through a root-only,
+read-only debugfs file. This is intended for hardware diagnosis on MSM8953
+and does not alter watchdog programming, ping cadence, or interrupt handling.
+
+The STS register is read once per snapshot. Its raw value is printed along
+with the vendor-documented counter field (bits 20:1) and bit 0. Register
+reads are observational only; no MMIO writes are performed.
+
+The debugfs entry is optional and does not make probe fail if debugfs is
+unavailable.
+
+---
+ drivers/watchdog/qcom-wdt.c | 53 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 53 insertions(+)
+
+diff --git a/drivers/watchdog/qcom-wdt.c b/drivers/watchdog/qcom-wdt.c
+--- a/drivers/watchdog/qcom-wdt.c
++++ b/drivers/watchdog/qcom-wdt.c
+@@ -2,6 +2,7 @@
+ /* Copyright (c) 2014, The Linux Foundation. All rights reserved.
+  */
+ #include <linux/bits.h>
++#include <linux/debugfs.h>
+ #include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/interrupt.h>
+@@ -10,4 +11,5 @@
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
++#include <linux/seq_file.h>
+ #include <linux/watchdog.h>
+@@ -54,7 +56,57 @@ static void __iomem *wdt_addr(struct qcom_wdt *wdt, enum wdt_reg reg)
+ {
+ 	return wdt->base + wdt->layout[reg];
+ }
+ 
++static int qcom_wdt_debugfs_show(struct seq_file *s, void *unused)
++{
++	struct qcom_wdt *wdt = s->private;
++	u32 sts = readl(wdt_addr(wdt, WDT_STS));
++
++	seq_printf(s, "watchdog_active: %u\n",
++		   (unsigned int)watchdog_active(&wdt->wdd));
++	seq_printf(s, "clock_rate_hz: %lu\n", wdt->rate);
++	seq_printf(s, "WDT_EN: 0x%08x\n",
++		   readl(wdt_addr(wdt, WDT_EN)));
++	seq_printf(s, "WDT_STS: 0x%08x\n", sts);
++	seq_printf(s, "WDT_STS_counter_bits_20_1: %u\n",
++		   (sts >> 1) & 0xFFFFF);
++	seq_printf(s, "WDT_STS_bit_0: %u\n", sts & 1);
++	seq_printf(s, "WDT_BARK_TIME: 0x%08x\n",
++		   readl(wdt_addr(wdt, WDT_BARK_TIME)));
++	seq_printf(s, "WDT_BITE_TIME: 0x%08x\n",
++		   readl(wdt_addr(wdt, WDT_BITE_TIME)));
++
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(qcom_wdt_debugfs);
++
++static void qcom_wdt_debugfs_remove(void *data)
++{
++	debugfs_remove_recursive(data);
++}
++
++static void qcom_wdt_debugfs_init(struct device *dev, struct qcom_wdt *wdt)
++{
++	struct dentry *dir;
++	struct dentry *file;
++	int ret;
++
++	dir = debugfs_create_dir(dev_name(dev), NULL);
++	if (IS_ERR_OR_NULL(dir))
++		return;
++
++	file = debugfs_create_file("registers", 0400, dir, wdt,
++				   &qcom_wdt_debugfs_fops);
++	if (IS_ERR_OR_NULL(file)) {
++		debugfs_remove_recursive(dir);
++		return;
++	}
++
++	ret = devm_add_action_or_reset(dev, qcom_wdt_debugfs_remove, dir);
++	if (ret)
++		dev_warn(dev, "failed to register debugfs cleanup: %d\n", ret);
++}
++
+ static inline
+ struct qcom_wdt *to_qcom_wdt(struct watchdog_device *wdd)
+ {
+@@ -301,4 +353,5 @@ static int qcom_wdt_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, wdt);
++	qcom_wdt_debugfs_init(dev, wdt);
+ 	return 0;
+ }
