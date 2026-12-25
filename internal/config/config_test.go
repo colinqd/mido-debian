@@ -56,7 +56,7 @@ func TestRejectsUnknownFields(t *testing.T) {
 func TestRejectsInsecureMailEndpoint(t *testing.T) {
 	body := strings.Replace(validConfig, `"tls_mode": "implicit"`, `"tls_mode": "none"`, 1)
 	if _, err := Load(writeConfig(t, body)); err == nil {
-		t.Fatal("expected TLS=false to be rejected")
+		t.Fatal("expected unsupported TLS mode to be rejected")
 	}
 }
 
@@ -90,5 +90,12 @@ func TestRejectsMalformedHostname(t *testing.T) {
 func TestAllowsSingleLabelLocalHostname(t *testing.T) {
 	if !validHostname("mailpit") {
 		t.Fatal("expected single-label hostname to be valid for local test services")
+	}
+}
+
+func TestAllowsSTARTTLSMode(t *testing.T) {
+	body := strings.Replace(validConfig, `"tls_mode": "implicit"`, `"tls_mode": "starttls"`, 1)
+	if _, err := Load(writeConfig(t, body)); err != nil {
+		t.Fatalf("expected STARTTLS mode to be accepted: %v", err)
 	}
 }
