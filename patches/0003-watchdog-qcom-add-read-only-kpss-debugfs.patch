@@ -91,7 +91,7 @@ diff --git a/drivers/watchdog/qcom-wdt.c b/drivers/watchdog/qcom-wdt.c
  static inline
  struct qcom_wdt *to_qcom_wdt(struct watchdog_device *wdd)
  {
-@@ -301,5 +353,6 @@ static int qcom_wdt_probe(struct platform_device *pdev)
+@@ -301,4 +353,5 @@ static int qcom_wdt_probe(struct platform_device *pdev)
  
  	platform_set_drvdata(pdev, wdt);
 +	qcom_wdt_debugfs_init(dev, wdt);
