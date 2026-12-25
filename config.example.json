@@ -13,7 +13,7 @@
     "smtp": {
       "host": "smtp.example.invalid",
       "port": 465,
-      "tls": true
+      "tls_mode": "implicit"
     }
   },
   "runtime": {
