@@ -168,3 +168,20 @@ Source references:
 - [MSM8953 LK target initialization source — PMIC watchdog call context](https://github.com/fxsheep/lk4edl/blob/57014f4e30144c284cf951cd3ebcb171cd6d8ff9/target/msm8953/init.c)
 
 No handset action is required. Keep the driver, DTS, clock rate, and enable bits unchanged; do not run a no-feed/Bite test or use raw physical-memory access.
+
+### Follow-up audit — watchdog clock parameter provenance and related Qualcomm KPSS bindings (2026-12-25)
+
+This pass found two additional useful pieces of context:
+
+- In Qualcomm downstream `watchdog_v2.c`, `WDT_HZ` is explicitly exposed as a writable-at-boot module parameter (`watchdog_v2.WDT_HZ=<clock val in HZ>`), with a default of 32765. The driver uses this value to calculate Bark/Bite thresholds and to estimate remaining ticks from `WDT0_STS`; it does not query a clock provider or calibrate the hardware counter. This confirms that 32765 is a software-supplied timing assumption in this driver family.
+- A Qualcomm IPQ40xx KPSS watchdog Device Tree example binds the watchdog to a GCC sleep-clock source. This is useful precedent that a KPSS watchdog integration can use a sleep-clock input, and is consistent with the MSM8953 community patch's sleep-clock choice. It is not direct evidence of the MSM8953 silicon's APSS watchdog clock routing.
+- The MSM8953 Device Specification gives the external sleep-clock nominal frequency as 32.768 kHz (period 30.518 us). This verifies the oscillator specification, not the frequency arriving at the APSS watchdog counter input.
+
+**Evidence boundary remains unchanged:** the device's live DT phandle resolves to a 32768 Hz fixed-clock declaration, but the observed `WDT_STS` counter slope is about 1791.72 counts/s. Neither the legacy driver's configurable `WDT_HZ`, the IPQ40xx precedent, nor the oscillator specification explains that discrepancy. There is still no direct MSM8953 register-level documentation for the APSS watchdog clock mux/divider or a silicon measurement of its input.
+
+Do not change `WDT_HZ`, the mainline clock rate, DTS, or driver based on this evidence. Do not perform no-feed/Bite tests or raw physical-memory reads.
+
+Additional references:
+- [Qualcomm downstream watchdog_v2.c — WDT_HZ module parameter and threshold use](https://android.googlesource.com/kernel/msm/%2B/03c2d42aa4bc362578b3824a81583638e2e23151/drivers/soc/qcom/watchdog_v2.c)
+- [Qualcomm IPQ40xx KPSS watchdog Device Tree example — GCC sleep-clock binding](https://wiki.dreamrunner.org/public_html/Embedded-System/Qcom-ipq40xx/ipq40xx-device-tree-overview.html)
+- [MSM8953 Device Specification — Sleep-clock timing parameters](https://file.elecfans.com/web2/M00/0A/DF/pYYBAGD7uHOABTBQAA96XdA1FDw057.pdf#page=74)
