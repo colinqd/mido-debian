@@ -32,7 +32,7 @@ type MailboxConfig struct {
 type ServerEndpoint struct {
 	Host string `json:"host"`
 	Port int    `json:"port"`
-	TLS  bool   `json:"tls"`
+	TLSMode string `json:"tls_mode"`
 }
 
 type RuntimeConfig struct {
@@ -128,8 +128,8 @@ func validateEndpoint(name string, endpoint ServerEndpoint) error {
 	if endpoint.Port < 1 || endpoint.Port > 65535 {
 		return fmt.Errorf("%s.port must be between 1 and 65535", name)
 	}
-	if !endpoint.TLS {
-		return fmt.Errorf("%s.tls must be true", name)
+	if endpoint.TLSMode != "implicit" && endpoint.TLSMode != "starttls" {
+		return fmt.Errorf("%s.tls_mode must be implicit or starttls", name)
 	}
 	return nil
 }
