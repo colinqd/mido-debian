@@ -18,7 +18,21 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXPECTED_CONFIG_SHA256="20dc3c722a9cc807aa6bbf9897e8117123b74620e37843a4840e73c456cedb4a"
 EXPECTED_CONFIG_SIZE=206597
 EXPECTED_KERNEL_COMMIT="78b0b0eb78d0816d285d9e44d02cc35eba66fe40"
-EXPECTED_KERNEL_RELEASE="6.16.3-mido-kpss-wdt-sysfs"
+MIDO_WDT_DIAGNOSTICS="${MIDO_WDT_DIAGNOSTICS:-0}"
+case "$MIDO_WDT_DIAGNOSTICS" in
+    0)
+        EXPECTED_KERNEL_RELEASE="6.16.3-mido-kpss-wdt-sysfs"
+        LOCALVERSION_SUFFIX="-mido-kpss-wdt-sysfs"
+        ;;
+    1)
+        EXPECTED_KERNEL_RELEASE="6.16.3-mido-kpss-wdt-diag"
+        LOCALVERSION_SUFFIX="-mido-kpss-wdt-diag"
+        ;;
+    *)
+        echo "FATAL: MIDO_WDT_DIAGNOSTICS must be 0 or 1" >&2
+        exit 2
+        ;;
+esac
 ARCH="${ARCH:-arm64}"
 CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 JOBS="${JOBS:-2}"
@@ -54,10 +68,15 @@ mkdir -p "$BUILD_DIR"
 
 P1="$REPO_ROOT/patches/0001-dt-bindings-watchdog-qcom-wdt-add-msm8953.patch"
 P2="$REPO_ROOT/patches/0002-arm64-dts-qcom-msm8953-add-apss-watchdog.patch"
+P3="$REPO_ROOT/patches/0003-watchdog-qcom-add-read-only-kpss-debugfs.patch"
 git -C "$KERNEL_SRC" apply --check "$P1"
 git -C "$KERNEL_SRC" apply --check "$P2"
 git -C "$KERNEL_SRC" apply "$P1"
 git -C "$KERNEL_SRC" apply "$P2"
+if [[ "$MIDO_WDT_DIAGNOSTICS" == "1" ]]; then
+    git -C "$KERNEL_SRC" apply --check "$P3"
+    git -C "$KERNEL_SRC" apply "$P3"
+fi
 git -C "$KERNEL_SRC" diff --check
 
 cp -- "$CONFIG_INPUT" "$OUT_DIR/original-handset.config"
@@ -67,7 +86,11 @@ cp -- "$CONFIG_INPUT" "$BUILD_DIR/.config"
     --enable OF --enable COMMON_CLK --enable WATCHDOG_HANDLE_BOOT_ENABLED \
     --enable WATCHDOG_SYSFS \
     --disable WATCHDOG_NOWAYOUT --disable LOCALVERSION_AUTO \
-    --set-str LOCALVERSION "-mido-kpss-wdt-sysfs"
+    --set-str LOCALVERSION "$LOCALVERSION_SUFFIX"
+
+if [[ "$MIDO_WDT_DIAGNOSTICS" == "1" ]]; then
+    "$KERNEL_SRC/scripts/config" --file "$BUILD_DIR/.config" --enable DEBUG_FS
+fi
 
 make -C "$KERNEL_SRC" O="$BUILD_DIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
 make -C "$KERNEL_SRC" O="$BUILD_DIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" syncconfig
@@ -83,9 +106,12 @@ require_y() {
 for symbol in ARCH_QCOM WATCHDOG WATCHDOG_CORE WATCHDOG_SYSFS QCOM_WDT OF COMMON_CLK WATCHDOG_HANDLE_BOOT_ENABLED MODULES; do
     require_y "$symbol"
 done
+if [[ "$MIDO_WDT_DIAGNOSTICS" == "1" ]]; then
+    require_y DEBUG_FS
+fi
 ! grep -qx 'CONFIG_WATCHDOG_NOWAYOUT=y' "$BUILD_DIR/.config"
 grep -qx 'CONFIG_WATCHDOG_SYSFS=y' "$BUILD_DIR/.config"
-grep -qx 'CONFIG_LOCALVERSION="-mido-kpss-wdt-sysfs"' "$BUILD_DIR/.config"
+grep -Fqx "CONFIG_LOCALVERSION=\"$LOCALVERSION_SUFFIX\"" "$BUILD_DIR/.config"
 ! grep -qx 'CONFIG_LOCALVERSION_AUTO=y' "$BUILD_DIR/.config"
 
 release="$(LOCALVERSION= make -s -C "$KERNEL_SRC" O="$BUILD_DIR" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
@@ -109,6 +135,7 @@ module_count="$(find "$BUILD_DIR" -type f -name '*.ko' | wc -l)"
     echo "result=PASS"
     echo "kernel_commit=$actual_commit"
     echo "kernelrelease=$release"
+    echo "read_only_kpss_debugfs=$MIDO_WDT_DIAGNOSTICS"
     echo "original_config_size=$actual_size"
     echo "original_config_sha256=$actual_sha"
     echo "image_size=$(stat -c '%s' "$IMAGE")"
