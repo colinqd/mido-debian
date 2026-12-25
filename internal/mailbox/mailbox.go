@@ -27,11 +27,11 @@ type OutboundMessage struct {
 }
 
 type ProviderHealth struct {
-	Connected   bool
-	CanReceive  bool
-	CanSend     bool
-	LastError   string
-	CheckedAt   time.Time
+	Connected  bool
+	CanReceive bool
+	CanSend    bool
+	LastError  string
+	CheckedAt  time.Time
 }
 
 type Receiver interface {
