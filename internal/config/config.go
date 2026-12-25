@@ -1,0 +1,126 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strings"
+)
+
+type Config struct {
+	Device   DeviceConfig   `json:"device"`
+	Mailbox  MailboxConfig  `json:"mailbox"`
+	Runtime  RuntimeConfig  `json:"runtime"`
+	Security SecurityConfig `json:"security"`
+}
+
+type DeviceConfig struct {
+	Label string `json:"label"`
+}
+
+type MailboxConfig struct {
+	Address string         `json:"address"`
+	Auth    string         `json:"auth"`
+	IMAP    ServerEndpoint `json:"imap"`
+	SMTP    ServerEndpoint `json:"smtp"`
+}
+
+type ServerEndpoint struct {
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	TLS  bool   `json:"tls"`
+}
+
+type RuntimeConfig struct {
+	StateDir       string `json:"state_dir"`
+	MaxMessageSize int64  `json:"max_message_size"`
+	PollMinSeconds int    `json:"poll_min_seconds"`
+	PollMaxSeconds int    `json:"poll_max_seconds"`
+}
+
+type SecurityConfig struct {
+	RequirePairedPeers bool     `json:"require_paired_peers"`
+	AllowedServices    []string `json:"allowed_services"`
+}
+
+func Load(path string) (Config, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("open config: %w", err)
+	}
+	defer f.Close()
+
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+
+	var cfg Config
+	if err := dec.Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("decode config: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return Config{}, errors.New("config contains multiple JSON values")
+		}
+		return Config{}, fmt.Errorf("read config trailer: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.Device.Label) == "" {
+		return errors.New("device.label is required")
+	}
+	if strings.TrimSpace(c.Mailbox.Address) == "" || !strings.Contains(c.Mailbox.Address, "@") {
+		return errors.New("mailbox.address must be an email address")
+	}
+	if c.Mailbox.Auth != "oauth2" && c.Mailbox.Auth != "app_password" {
+		return errors.New("mailbox.auth must be oauth2 or app_password")
+	}
+	if err := validateEndpoint("mailbox.imap", c.Mailbox.IMAP); err != nil {
+		return err
+	}
+	if err := validateEndpoint("mailbox.smtp", c.Mailbox.SMTP); err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.Runtime.StateDir) == "" {
+		return errors.New("runtime.state_dir is required")
+	}
+	if c.Runtime.MaxMessageSize < 1024 || c.Runtime.MaxMessageSize > 10<<20 {
+		return errors.New("runtime.max_message_size must be between 1024 and 10485760 bytes")
+	}
+	if c.Runtime.PollMinSeconds < 15 || c.Runtime.PollMaxSeconds < c.Runtime.PollMinSeconds {
+		return errors.New("runtime polling interval is invalid")
+	}
+	seen := make(map[string]struct{}, len(c.Security.AllowedServices))
+	for _, service := range c.Security.AllowedServices {
+		service = strings.TrimSpace(service)
+		if service == "" {
+			return errors.New("security.allowed_services cannot contain empty values")
+		}
+		if _, ok := seen[service]; ok {
+			return fmt.Errorf("security.allowed_services contains duplicate %q", service)
+		}
+		seen[service] = struct{}{}
+	}
+	return nil
+}
+
+func validateEndpoint(name string, endpoint ServerEndpoint) error {
+	if strings.TrimSpace(endpoint.Host) == "" || net.ParseIP(endpoint.Host) == nil && !strings.Contains(endpoint.Host, ".") {
+		return fmt.Errorf("%s.host must be a hostname or IP address", name)
+	}
+	if endpoint.Port < 1 || endpoint.Port > 65535 {
+		return fmt.Errorf("%s.port must be between 1 and 65535", name)
+	}
+	if !endpoint.TLS {
+		return fmt.Errorf("%s.tls must be true", name)
+	}
+	return nil
+}
