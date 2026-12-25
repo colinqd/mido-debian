@@ -131,3 +131,20 @@ A safe userspace test opened `/dev/watchdog0`, sampled the read-only `WDT_STS` r
 The Qualcomm vendor implementation reads the same `(WDT_STS >> 1) & 0xFFFFF` field and uses `WDT_HZ=32765` as its conversion basis. However, the original MSM8953 vendor DTS watchdog node at `0xb017000` does not declare a `clocks` property. The later mainline integration patch adds `clocks = <&sleep_clk>`, but its commit message is not independent silicon-level evidence for the physical clock path.
 
 **Current finding:** the live software clock declaration is 32768 Hz, while the measured WDT_STS field slope is about 1792 counts/s. The discrepancy is unresolved. Do not change the clock rate, watchdog driver, DT clock assignment, or enable bits based on this measurement alone. Do not run a no-feed/Bite test. Further work remains a static audit of the MSM8953 APSS watchdog clock path and register semantics; any additional handset test must remain short, read-only, and guarantee a final safe feed/Magic Close.
+
+
+### Follow-up audit — mainline clock contract and evidence boundary (2026-12-25)
+
+The pinned mainline driver at `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` was checked directly:
+
+- `qcom_wdt_probe()` obtains an enabled clock with `devm_clk_get_enabled(dev, NULL)`, then assigns `wdt->rate = clk_get_rate(clk)`.
+- `qcom_wdt_start()` programs Bark and Bite counts as seconds multiplied by that rate. There is no additional software divider or counter-rate calibration in this driver path.
+- The driver validates that the reported rate is nonzero and within the hardware counter limit. That check validates the framework value and register range; it does not measure the watchdog's physical input clock.
+- The MSM8953 vendor DTS still provides no clock property for its APSS watchdog node. The mainline `clocks = <&sleep_clk>` association is therefore a later integration choice, not corroboration from the vendor DTS.
+- The public MSM8953 material reviewed so far identifies a 32.768 kHz Sleep Clock and mentions watchdog/sleep-timer functionality at a high level, but does not establish the APSS watchdog's internal clock mux, divider, or the physical source feeding the `WDT_STS` counter.
+
+**Evidence boundary:** the software path is now understood: the mainline driver trusts the DT-provided clock rate and uses it directly. The hardware path remains undocumented by the public sources located in this audit. The measured ~1791.72 counts/s therefore cannot yet be attributed to an internal divider, a different physical clock source, or a counter semantic difference. No rate, DTS, or driver change is justified. Do not perform a no-feed/Bite test or use raw physical-memory access.
+
+Source references:
+- [Pinned mainline qcom-wdt.c — clock acquisition and threshold programming](https://github.com/torvalds/linux/blob/78b0b0eb78d0816d285d9e44d02cc35eba66fe40/drivers/watchdog/qcom-wdt.c)
+- [Qualcomm MSM8953 vendor DTS — watchdog node without a clocks property](https://android.googlesource.com/kernel/msm/+/f492c5d87df6daa7c010dd4d14a7f34da06d9757/arch/arm64/boot/dts/qcom/msm8953.dtsi)
