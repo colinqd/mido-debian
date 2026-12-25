@@ -148,3 +148,23 @@ The pinned mainline driver at `78b0b0eb78d0816d285d9e44d02cc35eba66fe40` was che
 Source references:
 - [Pinned mainline qcom-wdt.c — clock acquisition and threshold programming](https://github.com/torvalds/linux/blob/78b0b0eb78d0816d285d9e44d02cc35eba66fe40/drivers/watchdog/qcom-wdt.c)
 - [Qualcomm MSM8953 vendor DTS — watchdog node without a clocks property](https://android.googlesource.com/kernel/msm/+/f492c5d87df6daa7c010dd4d14a7f34da06d9757/arch/arm64/boot/dts/qcom/msm8953.dtsi)
+
+### Follow-up audit — vendor watchdog clock assumption and handset-family boot evidence (2026-12-25)
+
+The next source comparison adds platform-family evidence, but does not close the physical clock-path question:
+
+- Qualcomm's downstream `drivers/soc/qcom/watchdog_v2.c` source explicitly documents the default `WDT_HZ = 32765`. The value is a driver parameter and is used to convert the configured Bark interval into watchdog ticks; it is not obtained by measuring the APSS watchdog clock.
+- The same downstream driver reads the live count as `(WDT0_STS >> 1) & 0xFFFFF`, then compares it with values calculated using `WDT_HZ`. No calibration routine or divider discovery is present in the reviewed implementation.
+- Multiple Qualcomm MSM8953 vendor DTS revisions (including Android 7.1 and later 4.9 branches) describe the APSS watchdog at `0xb017000` with Bark SPI 3 and Bite SPI 4, and omit a `clocks` property. This is consistent across the vendor DTS snapshots reviewed; it does not identify the physical clock source.
+- A publicly archived Xiaomi Redmi Note 4 boot log shows the downstream platform driver probing `b017000.qcom,wdt`, reporting `wdog absent resource not present`, and then `MSM Watchdog Initialized`. This is useful evidence that the legacy APSS watchdog driver was active on a Redmi Note 4 / MSM8953-family software image. It does not expose the hardware input frequency or prove the counter slope on this handset.
+- The MSM8953 LK source inspected in this pass calls `pm8x41_clear_pmic_watchdog()` in its download-mode path. That operation concerns the PMIC watchdog and is not evidence of APSS watchdog clock setup; it must not be conflated with the timer at `0xb017000`.
+
+**Updated interpretation:** 32765 Hz is confirmed as the legacy Qualcomm driver's nominal conversion constant, not as an independently verified MSM8953 APSS watchdog clock measurement. The handset's measured `WDT_STS` slope (~1791.72 counts/s) remains inconsistent with that nominal value and with the mainline DT-declared 32768 Hz. Public sources reviewed still do not document the APSS watchdog clock mux, divider, or physical input path. No divider ratio can be inferred safely from the current evidence.
+
+Source references:
+- [Qualcomm downstream watchdog_v2.c — WDT_HZ default and WDT_STS sampling](https://android.googlesource.com/kernel/msm/%2B/d209fb080e80ce60163f807f3ef561dacc620859/drivers/soc/qcom/watchdog_v2.c)
+- [MSM8953 vendor DTS snapshot — APSS watchdog node](https://android.googlesource.com/kernel/msm/%2B/f492c5d87df6daa7c010dd4d14a7f34da06d9757/arch/arm64/boot/dts/qcom/msm8953.dtsi)
+- [Redmi Note 4 archived boot log — legacy MSM watchdog initialized](https://github.com/pytorch/cpuinfo/blob/main/test/dmesg/xiaomi-redmi-note-4.log)
+- [MSM8953 LK target initialization source — PMIC watchdog call context](https://github.com/fxsheep/lk4edl/blob/57014f4e30144c284cf951cd3ebcb171cd6d8ff9/target/msm8953/init.c)
+
+No handset action is required. Keep the driver, DTS, clock rate, and enable bits unchanged; do not run a no-feed/Bite test or use raw physical-memory access.
