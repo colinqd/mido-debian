@@ -21,6 +21,7 @@ The mido agent must run on Debian 13 and later on the Redmi Note 4X, while suppo
 
 ### SMTP and OAuth
 - Use Go's standard net/smtp client initially, behind internal/mailbox/smtp; implement SASL XOAUTH2 Auth using a token-source interface rather than embedding provider OAuth code in the transport.
+- The emersion/go-sasl package implements OAUTHBEARER but not XOAUTH2. Since Gmail and Microsoft protocol documentation specifies XOAUTH2, use the small locally tested XOAUTH2 SASL adapter in internal/mailbox/auth for both IMAP and SMTP rather than silently substituting OAUTHBEARER. This adapter only formats SASL frames; it does not acquire or persist tokens.
 - Always use TLS and explicit dial/command deadlines. Never permit plaintext authentication.
 - Gmail and Microsoft OAuth authorization/token acquisition remain separate provider onboarding concerns. Gmail IMAP/SMTP uses SASL XOAUTH2 and the mail.google.com scope. Microsoft 365/Outlook.com uses Entra OAuth and protocol-specific IMAP.AccessAsUser.All / SMTP.Send scopes.
 - Generic IMAP/SMTP servers may use app-specific passwords only where the provider supports them. No assumption that ordinary account passwords are accepted.
