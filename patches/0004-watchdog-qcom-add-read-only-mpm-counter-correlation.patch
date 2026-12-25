@@ -16,8 +16,8 @@ writes, timeout changes, IRQ changes, or feeding behavior are introduced.
 
 ---
  arch/arm64/boot/dts/qcom/msm8953.dtsi |  7 +++++++
- drivers/watchdog/qcom-wdt.c           | 57 ++++++++++++++++++++++++++++++++++
- 2 files changed, 64 insertions(+)
+ drivers/watchdog/qcom-wdt.c           | 56 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 63 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8953.dtsi b/arch/arm64/boot/dts/qcom/msm8953.dtsi
 --- a/arch/arm64/boot/dts/qcom/msm8953.dtsi
@@ -130,10 +130,6 @@ diff --git a/drivers/watchdog/qcom-wdt.c b/drivers/watchdog/qcom-wdt.c
 +		   (unsigned long long)mono_after);
  	seq_printf(s, "WDT_EN: 0x%08x\n",
  		   readl(wdt_addr(wdt, WDT_EN)));
-@@ -94,3 +134,3 @@ static int qcom_wdt_debugfs_show(struct seq_file *s, void *unused)
- 	return 0;
- }
- DEFINE_SHOW_ATTRIBUTE(qcom_wdt_debugfs);
 @@ -353,5 +394,6 @@ static int qcom_wdt_probe(struct platform_device *pdev)
  
  	platform_set_drvdata(pdev, wdt);
