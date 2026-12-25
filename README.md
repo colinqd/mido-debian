@@ -78,3 +78,17 @@ Therefore, the watchdog node was supplied by a build-time DTS modification or ov
 - [Qualcomm vendor watchdog_v2.c](https://android.googlesource.com/kernel/msm/+/7b459140379bdbbd665998db1fab170ebfb269e7/drivers/soc/qcom/watchdog_v2.c)
 - [Upstream removal of incorrect WDT enable bit usage](https://github.com/torvalds/linux/commit/a4f3407c41605d14f09e490045d0609990cd5d94)
 - [MSM8953 mainline APSS watchdog DTS patch](https://github.com/salaman/tsv-lineage/blob/774d94258b9556d51c25b72d5330ee59de8f4f46/patches/kernel/mainline/msm8953-mainline/0024-arm64-dts-qcom-msm8953-add-the-APSS-watchdog.patch)
+
+### Follow-up audit — original vendor Bark handler versus mainline
+
+A direct line-by-line review of Qualcomm's MSM8953 vendor `watchdog_v2.c` clarifies the behavioral difference between the legacy vendor watchdog and the mainline KPSS watchdog:
+
+- The vendor driver requests a non-per-CPU Bark IRQ with `IRQF_TRIGGER_RISING`. The current mainline driver requests the first DT interrupt with flags 0, so the IRQ domain applies the DT rising-edge type. The handset reports the resulting IRQ as Edge. These trigger configurations are equivalent for this Bark line.
+- The vendor driver programs Bark and Bite thresholds before enabling the watchdog, then writes the reset register. Mainline first disables and resets the block, programs both thresholds, and enables it. Both paths configure the timer before the final enable; no ordering defect is established by this comparison.
+- The vendor Bark ISR logs the event and immediately calls `msm_trigger_wdog_bite()`. That helper rewrites Bite time to 1 tick, resets the counter, waits, and enters a permanent loop. It is a crash/recovery policy, **not** a safe Bark diagnostic handler and must not be copied into the mainline driver.
+- The vendor driver's `qcom,wakeup-enable` property controls whether it sets WDT_EN bit 1. This is a separate wakeup/suspend behavior. It does not establish that bit 1 is required for normal Bark delivery. Keep the upstream mainline behavior (WDT_EN bit 0 only); do not add bit 1 to this device as an experiment.
+- The vendor source's `WDT_STS` counter sampling confirms that the register exposes a running count in bits 20:1, while bit 0 is used as the expired/boot-status flag. It does not provide a latched Bark-event flag that could replace IRQ observation.
+- The vendor driver also has an old `TCSR_WDT_CFG` constant, but the inspected source does not use it in the Bark setup path. There is no evidence to add a speculative TCSR write to the mainline driver.
+
+**Result:** the vendor implementation confirms the rising-edge Bark trigger and the general timer programming model, but does not reveal a missing Bark enable step in the mainline driver. No driver or DTS change is justified yet. The remaining discriminating evidence would be a safe, read-only observation of the live KPSS counter and control/timer registers while the watchdog is active, correlated with the IRQ count. The existing userspace sysfs status files do not expose those hardware register values. This would require a deliberately designed diagnostic path; do not use raw `/dev/mem` access or run another no-feed/Bite test.
+
