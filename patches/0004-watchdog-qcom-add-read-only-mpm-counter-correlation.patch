@@ -1,0 +1,143 @@
+From: Watchdog integration audit
+Subject: [PATCH] watchdog: qcom: correlate KPSS status with MSM8953 MPM counter
+
+Add the MSM8953 MPM sleep counter as an optional, read-only reference source
+for the existing KPSS debugfs diagnostics. The MPM counter is mapped from
+its own Device Tree node and is never configured or written by this driver.
+
+Each debugfs read brackets one WDT_STS read with MPM reads and monotonic
+timestamps. Userspace can compare snapshots to estimate both counter rates
+independently. The MPM counter is 32-bit; userspace must account for wrap.
+
+The MPM node is optional: absence or mapping failure leaves the watchdog
+operational and reports the reference counter as unavailable. The mapping
+is released automatically with the watchdog device. No watchdog register
+writes, timeout changes, IRQ changes, or feeding behavior are introduced.
+
+---
+ arch/arm64/boot/dts/qcom/msm8953.dtsi |  7 +++++++
+ drivers/watchdog/qcom-wdt.c           | 57 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 64 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8953.dtsi b/arch/arm64/boot/dts/qcom/msm8953.dtsi
+--- a/arch/arm64/boot/dts/qcom/msm8953.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8953.dtsi
+@@ -38,6 +38,13 @@
+ 		};
+ 	};
+ 
++	qcom,mpm2-sleep-counter@4a3000 {
++		compatible = "qcom,mpm2-sleep-counter";
++		reg = <0x0 0x004a3000 0x0 0x1000>;
++		clock-frequency = <32768>;
++	};
++
+ 	cpus {
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+diff --git a/drivers/watchdog/qcom-wdt.c b/drivers/watchdog/qcom-wdt.c
+--- a/drivers/watchdog/qcom-wdt.c
++++ b/drivers/watchdog/qcom-wdt.c
+@@ -8,11 +8,13 @@
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
++#include <linux/of_address.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/seq_file.h>
++#include <linux/timekeeping.h>
+ #include <linux/watchdog.h>
+@@ -56,6 +58,8 @@ struct qcom_wdt {
+ 	unsigned long		rate;
+ 	void __iomem		*base;
+ 	const u32		*layout;
++	void __iomem		*mpm_base;
++	u32			mpm_rate;
+ };
+ 
+ static void __iomem *wdt_addr(struct qcom_wdt *wdt, enum wdt_reg reg)
+@@ -64,6 +68,42 @@ static void __iomem *wdt_addr(struct qcom_wdt *wdt, enum wdt_reg reg)
+ 	return wdt->base + wdt->layout[reg];
+ }
+ 
++static void qcom_wdt_mpm_iounmap(void *data)
++{
++	iounmap(data);
++}
++
++static void qcom_wdt_mpm_init(struct device *dev, struct qcom_wdt *wdt)
++{
++	struct device_node *np;
++	void __iomem *base;
++	u32 rate;
++	int ret;
++
++	np = of_find_compatible_node(NULL, NULL, "qcom,mpm2-sleep-counter");
++	if (!np)
++		return;
++
++	if (of_property_read_u32(np, "clock-frequency", &rate) || !rate) {
++		of_node_put(np);
++		return;
++	}
++
++	base = of_iomap(np, 0);
++	of_node_put(np);
++	if (!base) {
++		dev_warn(dev, "MPM sleep counter mapping unavailable\n");
++		return;
++	}
++
++	ret = devm_add_action_or_reset(dev, qcom_wdt_mpm_iounmap, base);
++	if (ret) {
++		dev_warn(dev, "failed to register MPM mapping cleanup: %d\n",
++			 ret);
++		return;
++	}
++
++	wdt->mpm_base = base;
++	wdt->mpm_rate = rate;
++}
++
+ static int qcom_wdt_debugfs_show(struct seq_file *s, void *unused)
+ {
+ 	struct qcom_wdt *wdt = s->private;
+-	u32 sts = readl(wdt_addr(wdt, WDT_STS));
++	u64 mono_before, mono_after;
++	u32 mpm_before = 0, mpm_after = 0;
++	u32 sts;
++
++	mono_before = ktime_get_ns();
++	if (wdt->mpm_base)
++		mpm_before = readl(wdt->mpm_base);
++	sts = readl(wdt_addr(wdt, WDT_STS));
++	if (wdt->mpm_base)
++		mpm_after = readl(wdt->mpm_base);
++	mono_after = ktime_get_ns();
+ 
+ 	seq_printf(s, "watchdog_active: %u\\n",
+ 		   (unsigned int)watchdog_active(&wdt->wdd));
+ 	seq_printf(s, "clock_rate_hz: %lu\\n", wdt->rate);
++	seq_printf(s, "monotonic_ns_before: %llu\\n",
++		   (unsigned long long)mono_before);
++	seq_printf(s, "mpm_counter_available: %u\\n", !!wdt->mpm_base);
++	seq_printf(s, "mpm_clock_frequency_hz: %u\\n", wdt->mpm_rate);
++	seq_printf(s, "mpm_before: %u\\n", mpm_before);
++	seq_printf(s, "mpm_after: %u\\n", mpm_after);
++	seq_printf(s, "monotonic_ns_after: %llu\\n",
++		   (unsigned long long)mono_after);
+ 	seq_printf(s, "WDT_EN: 0x%08x\\n",
+ 		   readl(wdt_addr(wdt, WDT_EN)));
+@@ -94,6 +134,7 @@ static int qcom_wdt_debugfs_show(struct seq_file *s, void *unused)
+ 	return 0;
+ }
+ DEFINE_SHOW_ATTRIBUTE(qcom_wdt_debugfs);
+@@ -353,6 +394,7 @@ static int qcom_wdt_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, wdt);
++	qcom_wdt_mpm_init(dev, wdt);
+ 	qcom_wdt_debugfs_init(dev, wdt);
+ 	return 0;
+ }
