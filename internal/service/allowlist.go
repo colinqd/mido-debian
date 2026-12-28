@@ -47,6 +47,9 @@ func NewRegistry(targets []Target) (*Registry, error) {
 }
 
 func (r *Registry) Resolve(id string) (Target, error) {
+	if r == nil {
+		return Target{}, ErrUnknownService
+	}
 	target, ok := r.targets[id]
 	if !ok {
 		return Target{}, fmt.Errorf("%w: %s", ErrUnknownService, id)
