@@ -323,7 +323,8 @@ func printUsage(output io.Writer) {
 		"  peer revoke --state-dir ABSOLUTE_PATH --device-id ID\n"+
 		"  session list --state-dir ABSOLUTE_PATH\n"+
 		"  session approve --state-dir ABSOLUTE_PATH --config config.json --session-id ID --services ID[,ID]\n"+
-		"  session reject|close --state-dir ABSOLUTE_PATH --session-id ID [--reason TEXT]\n\n"+
+		"  session reject|close --state-dir ABSOLUTE_PATH --session-id ID [--reason TEXT]\n"+
+		"  mail receive --config config.json  (MIDO_MAILBOX_SECRET_FILE must point to a private credential file)\n\n"+
 		"Identity commands never export private keys. Peer import creates a pending record;\n"+
 		"approval requires an independently verified fingerprint. Mail does not approve peers.")
 }
