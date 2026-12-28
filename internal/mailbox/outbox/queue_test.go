@@ -134,3 +134,43 @@ Bcc: victim@example.invalid"
 		t.Fatal("accepted outbox symlink")
 	}
 }
+
+
+func TestQueuePrunesOnlyOldSentRecords(t *testing.T) {
+	now := time.Unix(1_800_000_200, 0)
+	queue, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID, recentID := testID(6), testID(7)
+	for _, id := range []string{oldID, recentID} {
+		if err := queue.Enqueue(id, testMessage(id), now); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := queue.ClaimNext(now); err != nil || !ok {
+			t.Fatalf("claim %s: ok=%v err=%v", id, ok, err)
+		}
+		if err := queue.MarkSent(id, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldItem, _ := queue.Get(oldID)
+	oldItem.SentAt = now.Add(-48 * time.Hour).Unix()
+	queue.mu.Lock()
+	queue.items[oldID] = oldItem
+	if err := queue.persistLocked(); err != nil {
+		queue.mu.Unlock()
+		t.Fatal(err)
+	}
+	queue.mu.Unlock()
+	removed, err := queue.PruneSent(now.Add(-24 * time.Hour))
+	if err != nil || removed != 1 {
+		t.Fatalf("PruneSent = %d, %v", removed, err)
+	}
+	if _, ok := queue.Get(oldID); ok {
+		t.Fatal("old sent item was retained")
+	}
+	if item, ok := queue.Get(recentID); !ok || item.Status != Sent {
+		t.Fatal("recent sent item was removed")
+	}
+}
