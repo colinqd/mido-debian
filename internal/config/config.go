@@ -27,13 +27,19 @@ type MailboxConfig struct {
 	Address string         `json:"address"`
 	Auth    string         `json:"auth"`
 	IMAP    ServerEndpoint `json:"imap"`
-	SMTP    ServerEndpoint `json:"smtp"`
+	SMTP         ServerEndpoint `json:"smtp"`
+	PeerMailboxes []PeerMailbox   `json:"peer_mailboxes"`
 }
 
 type ServerEndpoint struct {
 	Host    string `json:"host"`
 	Port    int    `json:"port"`
 	TLSMode string `json:"tls_mode"`
+}
+
+type PeerMailbox struct {
+	DeviceID string `json:"device_id"`
+	Address  string `json:"address"`
 }
 
 type RuntimeConfig struct {
@@ -98,6 +104,23 @@ func (c Config) Validate() error {
 	}
 	if err := validateEndpoint("mailbox.smtp", c.Mailbox.SMTP); err != nil {
 		return err
+	}
+	if len(c.Mailbox.PeerMailboxes) > 256 {
+		return errors.New("mailbox.peer_mailboxes exceeds 256 peers")
+	}
+	peerIDs := make(map[string]struct{}, len(c.Mailbox.PeerMailboxes))
+	for _, peer := range c.Mailbox.PeerMailboxes {
+		if !validPeerDeviceID(peer.DeviceID) {
+			return errors.New("mailbox.peer_mailboxes contains an invalid DeviceID")
+		}
+		if _, exists := peerIDs[peer.DeviceID]; exists {
+			return fmt.Errorf("mailbox.peer_mailboxes contains duplicate DeviceID %q", peer.DeviceID)
+		}
+		peerAddress, err := mail.ParseAddress(peer.Address)
+		if err != nil || peerAddress.Address != peer.Address || strings.TrimSpace(peer.Address) != peer.Address {
+			return errors.New("mailbox.peer_mailboxes address must be one plain email address")
+		}
+		peerIDs[peer.DeviceID] = struct{}{}
 	}
 	if strings.TrimSpace(c.Runtime.StateDir) == "" || !filepath.IsAbs(c.Runtime.StateDir) {
 		return errors.New("runtime.state_dir must be an absolute path")
@@ -185,6 +208,18 @@ func validServiceID(value string) bool {
 	}
 	for _, r := range value[1:] {
 		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func validPeerDeviceID(value string) bool {
+	if len(value) != 58 || !strings.HasPrefix(value, "mido1-") {
+		return false
+	}
+	for _, r := range value[6:] {
+		if !((r >= 'a' && r <= 'z') || (r >= '2' && r <= '7')) {
 			return false
 		}
 	}
