@@ -1,0 +1,127 @@
+package outbox
+
+import (
+	"encoding/base64"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/colinqd/mido-debian/internal/mailbox"
+)
+
+func testID(value byte) string {
+	raw := make([]byte, 16)
+	raw[0] = value
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func testMessage() mailbox.OutboundMessage {
+	return mailbox.OutboundMessage{
+		To: "peer@example.invalid",
+		ContentType: "application/vnd.mido.ercp+json",
+		Subject: "mido-ercp-v1",
+		Body: []byte(`{"protocol":"mido-ercp","version":1,"ciphertext":"test-only"}`),
+	}
+}
+
+func TestQueueEnqueueClaimRetryAndSent(t *testing.T) {
+	dir := t.TempDir()
+	queue, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	id, message := testID(1), testMessage()
+	if err := queue.Enqueue(id, message, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Enqueue(id, message, now); err != nil {
+		t.Fatalf("idempotent enqueue: %v", err)
+	}
+	conflict := message
+	conflict.Subject = "different"
+	if err := queue.Enqueue(id, conflict, now); !errors.Is(err, ErrConflict) {
+		t.Fatalf("conflicting enqueue error = %v", err)
+	}
+	claimed, ok, err := queue.ClaimNext(now)
+	if err != nil || !ok || claimed.Status != Leased || claimed.Attempts != 1 {
+		t.Fatalf("claim = %+v, %v, %v", claimed, ok, err)
+	}
+	if err := queue.Retry(id, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := queue.ClaimNext(now.Add(time.Second)); err != nil || ok {
+		t.Fatalf("claimed before retry due: ok=%v err=%v", ok, err)
+	}
+	claimed, ok, err = queue.ClaimNext(now.Add(3 * time.Second))
+	if err != nil || !ok || claimed.Attempts != 2 {
+		t.Fatalf("second claim = %+v, %v, %v", claimed, ok, err)
+	}
+	if err := queue.MarkSent(id, now.Add(4*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	item, ok := queue.Get(id)
+	if !ok || item.Status != Sent || item.SentAt != now.Add(4*time.Second).Unix() {
+		t.Fatalf("sent item = %+v, ok=%v", item, ok)
+	}
+	if _, ok, err := queue.ClaimNext(now.Add(time.Hour)); err != nil || ok {
+		t.Fatalf("sent item was claimed again: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestQueuePersistsAndRecoversExpiredLease(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Unix(1_800_000_100, 0)
+	queue, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := testID(2)
+	if err := queue.Enqueue(id, testMessage(), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := queue.ClaimNext(now); err != nil || !ok {
+		t.Fatalf("initial claim: ok=%v err=%v", ok, err)
+	}
+	reloaded, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, ok := reloaded.Get(id)
+	if !ok || item.Status != Pending {
+		t.Fatalf("crash recovery item = %+v ok=%v", item, ok)
+	}
+	if _, ok, err := reloaded.ClaimNext(now.Add(time.Second)); err != nil || !ok {
+		t.Fatalf("recovered item not claimable: ok=%v err=%v", ok, err)
+	}
+	info, err := os.Stat(filepath.Join(dir, fileName))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("outbox mode = %v, err=%v", info.Mode().Perm(), err)
+	}
+}
+
+func TestQueueRejectsUnsafeOutboxAndInvalidMessage(t *testing.T) {
+	dir := t.TempDir()
+	queue, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := testMessage()
+	bad.To = "attacker@example.invalid
+Bcc: victim@example.invalid"
+	if err := queue.Enqueue(testID(3), bad, time.Now()); err == nil {
+		t.Fatal("accepted recipient header injection")
+	}
+	path := filepath.Join(dir, fileName)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "missing"), path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(dir); err == nil {
+		t.Fatal("accepted outbox symlink")
+	}
+}
