@@ -187,3 +187,103 @@ func TestReadPublicBundleRejectsDuplicateAndUnknownJSONFields(t *testing.T) {
 		t.Fatal("unknown public bundle field unexpectedly accepted")
 	}
 }
+
+
+func TestTwoDevicePairingCeremony(t *testing.T) {
+	stateA := t.TempDir()
+	stateB := t.TempDir()
+
+	var stdout, stderr bytes.Buffer
+	createIdentity := func(stateDir string) identity.PublicBundle {
+		t.Helper()
+		stdout.Reset()
+		if code := run([]string{"identity", "init", "--state-dir", stateDir}, &stdout, &stderr); code != 0 {
+			t.Fatalf("identity init failed: %s", stderr.String())
+		}
+		var bundle identity.PublicBundle
+		if err := json.Unmarshal(stdout.Bytes(), &bundle); err != nil {
+			t.Fatal(err)
+		}
+		if err := identity.ValidatePublicBundle(bundle); err != nil {
+			t.Fatal(err)
+		}
+		return bundle
+	}
+
+	bundleA := createIdentity(stateA)
+	bundleB := createIdentity(stateB)
+
+	writeBundle := func(bundle identity.PublicBundle) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "public-bundle.json")
+		data, err := json.Marshal(bundle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	pathA := writeBundle(bundleA)
+	pathB := writeBundle(bundleB)
+
+	importPeer := func(localState, remoteBundlePath string) importResult {
+		t.Helper()
+		stdout.Reset()
+		if code := run([]string{"peer", "import", "--state-dir", localState, "--bundle", remoteBundlePath}, &stdout, &stderr); code != 0 {
+			t.Fatalf("peer import failed: %s", stderr.String())
+		}
+		var result importResult
+		if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Status != string(trust.StatusPending) {
+			t.Fatalf("import status=%q, want pending", result.Status)
+		}
+		return result
+	}
+
+	// Each side imports the other as pending. Neither can authenticate the
+	// other until the separately exchanged short fingerprints are approved.
+	pendingBOnA := importPeer(stateA, pathB)
+	pendingAOnB := importPeer(stateB, pathA)
+	storeA, err := trust.New(stateA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storeB, err := trust.New(stateB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storeA.GetTrusted(bundleB.DeviceID); err == nil {
+		t.Fatal("device A trusted B before fingerprint approval")
+	}
+	if _, err := storeB.GetTrusted(bundleA.DeviceID); err == nil {
+		t.Fatal("device B trusted A before fingerprint approval")
+	}
+
+	// In an actual deployment these values are compared over an independent
+	// authenticated channel (e.g. an in-person or pre-authenticated channel).
+	approve := func(localState, deviceID, fingerprint string) {
+		t.Helper()
+		stdout.Reset()
+		if code := run([]string{
+			"peer", "approve", "--state-dir", localState,
+			"--device-id", deviceID, "--fingerprint", fingerprint,
+		}, &stdout, &stderr); code != 0 {
+			t.Fatalf("peer approval failed: %s", stderr.String())
+		}
+	}
+	approve(stateA, bundleB.DeviceID, pendingBOnA.Fingerprint)
+	approve(stateB, bundleA.DeviceID, pendingAOnB.Fingerprint)
+
+	gotB, err := storeA.GetTrusted(bundleB.DeviceID)
+	if err != nil || gotB != bundleB {
+		t.Fatalf("device A did not trust B after approval: err=%v", err)
+	}
+	gotA, err := storeB.GetTrusted(bundleA.DeviceID)
+	if err != nil || gotA != bundleA {
+		t.Fatalf("device B did not trust A after approval: err=%v", err)
+	}
+}
