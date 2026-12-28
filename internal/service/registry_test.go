@@ -36,7 +36,7 @@ func TestRegistryRejectsNonLoopbackAndHostnameTargets(t *testing.T) {
 
 func TestRegistryRejectsInvalidAndDuplicateTargets(t *testing.T) {
 	tests := []struct {
-		name string
+		name   string
 		targets []Target
 	}{
 		{name: "invalid id", targets: []Target{{ID: "SSH ADMIN", Host: "127.0.0.1", Port: 22}}},
