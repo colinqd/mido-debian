@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/colinqd/mido-debian/internal/identity"
+	sessioncoord "github.com/colinqd/mido-debian/internal/session"
 	"github.com/colinqd/mido-debian/internal/trust"
 )
 
@@ -295,5 +296,80 @@ func TestTwoDevicePairingCeremony(t *testing.T) {
 	gotA, err := storeB.GetTrusted(bundleA.DeviceID)
 	if err != nil || gotA != bundleA {
 		t.Fatalf("device B did not trust A after approval: err=%v", err)
+	}
+}
+
+
+func TestSessionCLIRequiresLocalServiceApproval(t *testing.T) {
+	stateDir := t.TempDir()
+	peer, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	store, err := sessioncoord.NewStore(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := sessioncoord.SessionRecord{
+		SessionID: "cli-session",
+		PeerDeviceID: peer.PublicBundle().DeviceID,
+		State: sessioncoord.Requested,
+		Transport: "webrtc",
+		ClientNonce: base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+		RequestedServices: []string{"ssh"},
+		RequestedAt: now.Unix(),
+		ExpiresAt: now.Add(5*time.Minute).Unix(),
+		UpdatedAt: now.Unix(),
+		LastMessageID: base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+	}
+	if err := store.SaveSession(record); err != nil {
+		t.Fatal(err)
+	}
+
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	configData := []byte(`{
+  "device": {"label":"test"},
+  "mailbox": {
+    "address":"test@example.com",
+    "auth":"app_password",
+    "imap":{"host":"imap.example.com","port":993,"tls_mode":"implicit"},
+    "smtp":{"host":"smtp.example.com","port":465,"tls_mode":"implicit"}
+  },
+  "runtime":{"state_dir":"` + stateDir + `","max_message_size":2048,"poll_min_seconds":15,"poll_max_seconds":30},
+  "security":{"require_paired_peers":true,"allowed_services":["ssh","web"]}
+}`)
+	if err := os.WriteFile(configPath, configData, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"session", "approve", "--state-dir", stateDir, "--config", configPath, "--session-id", record.SessionID, "--services", "web"}, &stdout, &stderr); code == 0 {
+		t.Fatal("CLI approved a service that was not requested")
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"session", "approve", "--state-dir", stateDir, "--config", configPath, "--session-id", record.SessionID, "--services", "ssh"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("session approve code=%d stderr=%s", code, stderr.String())
+	}
+	reloaded, err := sessioncoord.NewStore(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := reloaded.GetSession(record.SessionID)
+	if !ok || got.State != sessioncoord.Authorized || len(got.AuthorizedServices) != 1 || got.AuthorizedServices[0] != "ssh" {
+		t.Fatalf("unexpected authorized session: %+v", got)
+	}
+
+	stdout.Reset()
+	if code := run([]string{"session", "list", "--state-dir", stateDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("session list code=%d stderr=%s", code, stderr.String())
+	}
+	var listed []sessioncoord.SessionRecord
+	if err := json.Unmarshal(stdout.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].State != sessioncoord.Authorized {
+		t.Fatalf("unexpected session list: %+v", listed)
 	}
 }
