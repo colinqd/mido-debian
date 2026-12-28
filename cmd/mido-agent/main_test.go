@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/colinqd/mido-debian/internal/identity"
@@ -146,5 +147,44 @@ func TestPeerImportRejectsSymlinkAndMissingBundle(t *testing.T) {
 	}
 	if _, err := readPublicBundle(filepath.Join(t.TempDir(), "missing.json")); err == nil {
 		t.Fatal("missing public bundle unexpectedly accepted")
+	}
+}
+
+
+func TestReadPublicBundleRejectsDuplicateAndUnknownJSONFields(t *testing.T) {
+	peer, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(peer.PublicBundle())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	duplicatePath := filepath.Join(dir, "duplicate.json")
+	duplicate := strings.Replace(string(encoded), `"version":1`, `"version":1,"version":1`, 1)
+	if err := os.WriteFile(duplicatePath, []byte(duplicate), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPublicBundle(duplicatePath); err == nil {
+		t.Fatal("duplicate JSON property unexpectedly accepted")
+	}
+
+	unknownPath := filepath.Join(dir, "unknown.json")
+	var value map[string]any
+	if err := json.Unmarshal(encoded, &value); err != nil {
+		t.Fatal(err)
+	}
+	value["unexpected"] = true
+	unknown, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unknownPath, unknown, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readPublicBundle(unknownPath); err == nil {
+		t.Fatal("unknown public bundle field unexpectedly accepted")
 	}
 }

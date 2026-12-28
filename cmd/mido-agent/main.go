@@ -10,6 +10,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/gowebpki/jcs"
+
 	"github.com/colinqd/mido-debian/internal/config"
 	"github.com/colinqd/mido-debian/internal/identity"
 	"github.com/colinqd/mido-debian/internal/trust"
@@ -261,7 +263,11 @@ func readPublicBundle(path string) (identity.PublicBundle, error) {
 		return identity.PublicBundle{}, errors.New("public bundle exceeds size limit")
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(data))
+	canonical, err := jcs.Transform(data)
+	if err != nil {
+		return identity.PublicBundle{}, fmt.Errorf("public bundle JSON is invalid: %w", err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(canonical))
 	decoder.DisallowUnknownFields()
 	var bundle identity.PublicBundle
 	if err := decoder.Decode(&bundle); err != nil {
