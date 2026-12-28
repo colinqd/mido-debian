@@ -157,8 +157,6 @@ func TestBeginOperationPreventsOverlap(t *testing.T) {
 	}
 }
 
-
-
 func startInMemoryIMAPServer(t *testing.T) (int, *x509.CertPool, *imapmemserver.User) {
 	t.Helper()
 
