@@ -373,7 +373,11 @@ func runSession(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "load session approval configuration:", err)
 			return 2
 		}
-		registry, err := service.NewRegistry(cfg.Security.ServiceTargets)
+		targets := make([]service.Target, 0, len(cfg.Security.ServiceTargets))
+		for _, target := range cfg.Security.ServiceTargets {
+			targets = append(targets, service.Target{ID: target.ID, Host: target.Host, Port: uint16(target.Port)})
+		}
+		registry, err := service.NewRegistry(targets)
 		if err != nil {
 			fmt.Fprintln(stderr, "load service target registry:", err)
 			return 2
