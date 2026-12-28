@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -23,6 +25,7 @@ import (
 	mailimap "github.com/colinqd/mido-debian/internal/mailbox/imap"
 	mailoutbox "github.com/colinqd/mido-debian/internal/mailbox/outbox"
 	"github.com/colinqd/mido-debian/internal/mailbox/outboxworker"
+	"github.com/colinqd/mido-debian/internal/mailbox/outbound"
 	mailrunner "github.com/colinqd/mido-debian/internal/mailbox/runner"
 	"github.com/colinqd/mido-debian/internal/mailbox/secretfile"
 	mailsmtp "github.com/colinqd/mido-debian/internal/mailbox/smtp"
@@ -459,8 +462,15 @@ func writeJSONResult(stdout, stderr io.Writer, value any, operation string) int 
 }
 
 func runMail(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || (args[0] != "receive" && args[0] != "send-worker") {
-		fmt.Fprintln(stderr, "mail requires receive or send-worker")
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "mail requires receive, send-worker, or announce")
+		return 2
+	}
+	if args[0] == "announce" {
+		return runMailAnnounce(args[1:], stdout, stderr)
+	}
+	if args[0] != "receive" && args[0] != "send-worker" {
+		fmt.Fprintln(stderr, "mail requires receive, send-worker, or announce")
 		return 2
 	}
 	flags := flag.NewFlagSet("mido-agent mail receive", flag.ContinueOnError)
@@ -596,4 +606,75 @@ func runMailboxSender(ctx context.Context, configPath string, stderr io.Writer) 
 		},
 	}
 	return worker.Run(ctx)
+}
+
+
+func runMailAnnounce(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("mido-agent mail announce", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	configPath := flags.String("config", "config.json", "path to validated non-secret configuration")
+	peerID := flags.String("peer-device-id", "", "trusted peer DeviceID")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() != 0 || *peerID == "" {
+		fmt.Fprintln(stderr, "mail announce requires --peer-device-id and no positional arguments")
+		return 2
+	}
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		fmt.Fprintln(stderr, "configuration invalid:", err)
+		return 2
+	}
+	peerAddress := ""
+	for _, peer := range cfg.Mailbox.PeerMailboxes {
+		if peer.DeviceID == *peerID {
+			peerAddress = peer.Address
+			break
+		}
+	}
+	if peerAddress == "" {
+		fmt.Fprintln(stderr, "peer mailbox address is not configured")
+		return 1
+	}
+	local, err := identity.Load(cfg.Runtime.StateDir)
+	if err != nil {
+		fmt.Fprintln(stderr, "load local identity:", err)
+		return 1
+	}
+	peers, err := trust.New(cfg.Runtime.StateDir)
+	if err != nil {
+		fmt.Fprintln(stderr, "open peer trust store:", err)
+		return 1
+	}
+	recipient, err := peers.GetTrusted(*peerID)
+	if err != nil {
+		fmt.Fprintln(stderr, "peer is not locally trusted:", err)
+		return 1
+	}
+	queue, err := mailoutbox.New(cfg.Runtime.StateDir)
+	if err != nil {
+		fmt.Fprintln(stderr, "open SMTP outbox:", err)
+		return 1
+	}
+	boot := make([]byte, 16)
+	if _, err := rand.Read(boot); err != nil {
+		fmt.Fprintln(stderr, "generate boot identifier:", err)
+		return 1
+	}
+	payload := sessioncoord.PresencePayload{
+		Status:       "online",
+		Capabilities: []string{"webrtc-datachannel"},
+		BootID:       base64.RawURLEncoding.EncodeToString(boot),
+	}
+	messageID, err := outbound.EnqueueEnvelope(context.Background(), queue, local, recipient, peerAddress, "presence", payload, time.Now().UTC(), 5*time.Minute)
+	if err != nil {
+		fmt.Fprintln(stderr, "enqueue presence announcement:", err)
+		return 1
+	}
+	if err := writeJSON(stdout, map[string]string{"message_id": messageID, "message_type": "presence", "status": "queued"}); err != nil {
+		fmt.Fprintln(stderr, "write queue result:", err)
+		return 1
+	}
+	return 0
 }
