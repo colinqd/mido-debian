@@ -13,7 +13,7 @@ import (
 )
 
 type PeerStore interface {
-	Trusted(deviceID string) (identity.PublicBundle, bool)
+	GetTrusted(deviceID string) (identity.PublicBundle, error)
 }
 
 type ReplayGuard interface {
@@ -22,6 +22,9 @@ type ReplayGuard interface {
 	Abandon(senderDeviceID, messageID string)
 }
 
+// PayloadProcessor must be idempotent by opened.Header.SenderDeviceID and
+// opened.Header.MessageID. A crash after the side effect but before replay
+// completion can cause the same authenticated message to be retried.
 type PayloadProcessor interface {
 	Process(context.Context, ercp.OpenedMessage) error
 }
@@ -40,25 +43,23 @@ type Handler struct {
 	Clock     func() time.Time
 }
 
-// Handle implements mailbox.runner.Handler. The RFC 5322 From header is
-// intentionally ignored; identity is taken from the signed envelope only
-// after it is checked against a locally approved peer bundle.
+// Handle ignores the RFC 5322 From header. Identity is derived from the signed
+// envelope and checked against a locally approved public-key bundle.
 func (h *Handler) Handle(ctx context.Context, inbound mailbox.InboundMessage) error {
 	if h == nil || h.Local == nil || h.Peers == nil || h.Replay == nil || h.Processor == nil {
-		return errors.New("ERCP handler requires local identity, peer store, replay guard, and processor")
+		return errors.New("ERCP handler requires identity, trust store, replay guard, and processor")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	// This header is an untrusted routing hint used only to select a candidate
-	// public key. Open verifies the signature before any payload is dispatched.
+	// The untrusted header is only a lookup hint; ercp.Open verifies its signature.
 	header, err := ercp.InspectHeader(inbound.Body)
 	if err != nil {
 		return err
 	}
-	peer, ok := h.Peers.Trusted(header.SenderDeviceID)
-	if !ok {
+	peer, err := h.Peers.GetTrusted(header.SenderDeviceID)
+	if err != nil {
 		return ercp.ErrUntrustedPeer
 	}
 
@@ -78,9 +79,11 @@ func (h *Handler) Handle(ctx context.Context, inbound mailbox.InboundMessage) er
 		return fmt.Errorf("reserve ERCP message for replay protection: %w", err)
 	}
 	if !process {
-		// A completed duplicate is an acknowledged no-op. This allows the
-		// mailbox UID cursor to advance without repeating the side effect.
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		h.Replay.Abandon(senderID, messageID)
+		return err
 	}
 
 	if err := h.Processor.Process(ctx, opened); err != nil {

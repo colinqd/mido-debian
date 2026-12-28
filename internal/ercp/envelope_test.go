@@ -36,8 +36,7 @@ func TestSealOpenSignedEncryptedEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opened.Header.Protocol != Protocol || opened.Header.Version != Version ||
-		opened.Header.MessageType != "session-request" {
+	if opened.Header.Protocol != Protocol || opened.Header.Version != Version || opened.Header.MessageType != "session-request" {
 		t.Fatalf("unexpected header: %+v", opened.Header)
 	}
 	if !strings.Contains(string(opened.Payload), "\"service_id\":\"ssh\"") ||
@@ -73,7 +72,6 @@ func TestOpenRejectsUntrustedSenderAndTampering(t *testing.T) {
 	if _, err := Open(recipient, sender.PublicBundle(), tampered, now); !errors.Is(err, ErrInvalidEnvelope) {
 		t.Fatalf("tampered metadata error = %v", err)
 	}
-
 	if err := json.Unmarshal(encoded, &envelope); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +150,6 @@ func TestEnvelopeRejectsUnknownFields(t *testing.T) {
 	}
 }
 
-
 func TestInspectHeaderIsOnlyAnUntrustedLookupHint(t *testing.T) {
 	sender, recipient := newPair(t)
 	now := time.Unix(1_798_000_000, 0)
@@ -164,11 +161,9 @@ func TestInspectHeaderIsOnlyAnUntrustedLookupHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if header.SenderDeviceID != sender.PublicBundle().DeviceID ||
-		header.RecipientDeviceID != recipient.PublicBundle().DeviceID {
+	if header.SenderDeviceID != sender.PublicBundle().DeviceID || header.RecipientDeviceID != recipient.PublicBundle().DeviceID {
 		t.Fatalf("InspectHeader returned unexpected routing hint: %+v", header)
 	}
-
 	var envelope map[string]any
 	if err := json.Unmarshal(encoded, &envelope); err != nil {
 		t.Fatal(err)

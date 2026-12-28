@@ -25,30 +25,30 @@ func setupHandler(t *testing.T, processor PayloadProcessor) (*Handler, *identity
 		t.Fatal(err)
 	}
 	now := time.Unix(1_798_000_000, 0)
-
 	peers, err := trust.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	bundle := peerIdentity.PublicBundle()
-	if err := peers.AddPending(bundle, now); err != nil {
+	fingerprint, err := peers.ImportPending(bundle, now.Unix())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := peers.Approve(bundle.DeviceID, bundle.SigningKeyID, bundle.HPKEKeyID, now.Add(time.Second)); err != nil {
+	if err := peers.Approve(bundle.DeviceID, fingerprint, now.Add(time.Second).Unix()); err != nil {
 		t.Fatal(err)
 	}
 	replayStore, err := replay.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	return &Handler{
+	handler := &Handler{
 		Local:     local,
 		Peers:     peers,
 		Replay:    replayStore,
 		Processor: processor,
 		Clock:     func() time.Time { return now.Add(2 * time.Second) },
-	}, local, peerIdentity, now
+	}
+	return handler, local, peerIdentity, now
 }
 
 func TestHandlerVerifiesPeerAndIgnoresMailFromHeader(t *testing.T) {
@@ -66,7 +66,7 @@ func TestHandlerVerifiesPeerAndIgnoresMailFromHeader(t *testing.T) {
 	handler, local, peer, now := setupHandler(t, processor)
 	body, err := ercp.Seal(
 		peer, local.PublicBundle(), "session-request",
-		[]byte("{\"request_id\":\"r-1\",\"service_id\":\"ssh-admin\"}"),
+		[]byte("{"request_id":"r-1","service_id":"ssh-admin"}"),
 		now, 5*time.Minute,
 	)
 	if err != nil {
@@ -77,46 +77,37 @@ func TestHandlerVerifiesPeerAndIgnoresMailFromHeader(t *testing.T) {
 		From:       "forged-attacker@example.invalid",
 		Body:       body,
 	}
-
 	if err := handler.Handle(context.Background(), inbound); err != nil {
 		t.Fatal(err)
 	}
 	if processed != 1 {
 		t.Fatalf("processor calls = %d, want 1", processed)
 	}
-	// Re-delivery with the same signed message ID must be a no-op even though
-	// the email transport presents it again.
 	if err := handler.Handle(context.Background(), inbound); err != nil {
 		t.Fatal(err)
 	}
 	if processed != 1 {
-		t.Fatalf("duplicate message was dispatched again; calls=%d", processed)
+		t.Fatalf("duplicate message dispatched again; calls=%d", processed)
 	}
 }
 
-func TestHandlerRejectsPendingOrUnknownPeerBeforeProcessor(t *testing.T) {
+func TestHandlerRejectsUntrustedPeerBeforeProcessor(t *testing.T) {
 	processed := 0
-	handler, local, peer, now := setupHandler(t, ProcessorFunc(func(context.Context, ercp.OpenedMessage) error {
+	handler, local, _, now := setupHandler(t, ProcessorFunc(func(context.Context, ercp.OpenedMessage) error {
 		processed++
 		return nil
 	}))
-	_ = handler
-	_ = local
-	_ = now
-
 	unknown, err := identity.Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, err := ercp.Seal(
-		unknown, peer.PublicBundle(), "presence", []byte("{\"state\":\"online\"}"),
-		time.Unix(1_798_000_000, 0), time.Minute,
+		unknown, local.PublicBundle(), "presence",
+		[]byte("{"state":"online"}"), now, time.Minute,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The recipient is intentionally wrong as well: trust rejection must
-	// happen before any processor invocation.
 	if err := handler.Handle(context.Background(), mailbox.InboundMessage{Body: body}); !errors.Is(err, ercp.ErrUntrustedPeer) {
 		t.Fatalf("untrusted peer error = %v", err)
 	}
@@ -125,18 +116,18 @@ func TestHandlerRejectsPendingOrUnknownPeerBeforeProcessor(t *testing.T) {
 	}
 }
 
-func TestHandlerLeavesPendingReservationForSafeRetry(t *testing.T) {
+func TestHandlerLeavesPendingReservationForRetry(t *testing.T) {
 	calls := 0
 	processor := ProcessorFunc(func(context.Context, ercp.OpenedMessage) error {
 		calls++
 		if calls == 1 {
-			return errors.New("temporary local processor failure")
+			return errors.New("temporary processor failure")
 		}
 		return nil
 	})
 	handler, local, peer, now := setupHandler(t, processor)
 	body, err := ercp.Seal(
-		peer, local.PublicBundle(), "presence", []byte("{\"state\":\"online\"}"),
+		peer, local.PublicBundle(), "presence", []byte("{"state":"online"}"),
 		now, time.Minute,
 	)
 	if err != nil {
@@ -150,17 +141,17 @@ func TestHandlerLeavesPendingReservationForSafeRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if calls != 2 {
-		t.Fatalf("processor calls = %d, want 2 (retry of pending reservation)", calls)
+		t.Fatalf("processor calls = %d, want 2", calls)
 	}
 }
 
 func TestHandlerRejectsMalformedEnvelope(t *testing.T) {
 	handler := &Handler{
-		Local: identityMustGenerate(t),
-		Peers: emptyPeerStore{},
-		Replay: emptyReplayGuard{},
+		Local:     identityMustGenerate(t),
+		Peers:     emptyPeerStore{},
+		Replay:    emptyReplayGuard{},
 		Processor: ProcessorFunc(func(context.Context, ercp.OpenedMessage) error {
-			t.Fatal("processor must not run for malformed envelope")
+			t.Fatal("processor ran for malformed envelope")
 			return nil
 		}),
 	}
@@ -180,8 +171,8 @@ func identityMustGenerate(t *testing.T) *identity.Identity {
 
 type emptyPeerStore struct{}
 
-func (emptyPeerStore) Trusted(string) (identity.PublicBundle, bool) {
-	return identity.PublicBundle{}, false
+func (emptyPeerStore) GetTrusted(string) (identity.PublicBundle, error) {
+	return identity.PublicBundle{}, trust.ErrPeerNotFound
 }
 
 type emptyReplayGuard struct{}
@@ -189,5 +180,58 @@ type emptyReplayGuard struct{}
 func (emptyReplayGuard) Begin(string, string, time.Time, time.Time) (bool, error) {
 	return false, nil
 }
-func (emptyReplayGuard) Complete(string, string) error { return nil }
-func (emptyReplayGuard) Abandon(string, string)         {}
+
+func (emptyReplayGuard) Complete(string, string) error {
+	return nil
+}
+
+func (emptyReplayGuard) Abandon(string, string) {}
+
+
+func TestHandlerRejectsPendingPeerBeforeProcessor(t *testing.T) {
+	local, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_798_000_000, 0)
+	peers, err := trust.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := peers.ImportPending(peer.PublicBundle(), now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	replayStore, err := replay.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	processed := 0
+	handler := &Handler{
+		Local:  local,
+		Peers:  peers,
+		Replay: replayStore,
+		Clock:  func() time.Time { return now.Add(time.Second) },
+		Processor: ProcessorFunc(func(context.Context, ercp.OpenedMessage) error {
+			processed++
+			return nil
+		}),
+	}
+	body, err := ercp.Seal(
+		peer, local.PublicBundle(), "presence",
+		[]byte("{\"state\":\"online\"}"), now, time.Minute,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = handler.Handle(context.Background(), mailbox.InboundMessage{Body: body})
+	if !errors.Is(err, ercp.ErrUntrustedPeer) {
+		t.Fatalf("pending peer error = %v", err)
+	}
+	if processed != 0 {
+		t.Fatalf("pending peer reached processor %d times", processed)
+	}
+}
