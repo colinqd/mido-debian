@@ -143,3 +143,39 @@ func TestRejectsRelativeStateDirectory(t *testing.T) {
 		t.Fatal("expected relative state directory to be rejected")
 	}
 }
+
+
+func TestValidatesPeerMailboxAddressMapping(t *testing.T) {
+	deviceID := "mido1-" + strings.Repeat("a", 52)
+	body := strings.Replace(validConfig,
+		`"auth": "oauth2",`,
+		`"auth": "oauth2", "peer_mailboxes": [{"device_id":"`+deviceID+`","address":"peer@example.invalid"}],`, 1)
+	cfg, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatalf("valid peer mailbox mapping rejected: %v", err)
+	}
+	if len(cfg.Mailbox.PeerMailboxes) != 1 || cfg.Mailbox.PeerMailboxes[0].DeviceID != deviceID {
+		t.Fatalf("peer mailbox mappings = %+v", cfg.Mailbox.PeerMailboxes)
+	}
+}
+
+func TestRejectsInvalidPeerMailboxMappings(t *testing.T) {
+	deviceID := "mido1-" + strings.Repeat("a", 52)
+	tests := []struct {
+		name string
+		list string
+	}{
+		{name: "invalid device ID", list: `[{"device_id":"not-a-device","address":"peer@example.invalid"}]`},
+		{name: "display name address", list: `[{"device_id":"` + deviceID + `","address":"Peer <peer@example.invalid>"}]`},
+		{name: "header injection", list: `[{"device_id":"` + deviceID + `","address":"peer@example.invalid\r\nBcc: victim@example.invalid"}]`},
+		{name: "duplicate device ID", list: `[{"device_id":"` + deviceID + `","address":"one@example.invalid"},{"device_id":"` + deviceID + `","address":"two@example.invalid"}]`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			body := strings.Replace(validConfig, `"auth": "oauth2",`, `"auth": "oauth2", "peer_mailboxes": `+test.list+`,`, 1)
+			if _, err := Load(writeConfig(t, body)); err == nil {
+				t.Fatal("invalid peer mailbox mapping was accepted")
+			}
+		})
+	}
+}
