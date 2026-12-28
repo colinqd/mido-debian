@@ -42,9 +42,16 @@ type RuntimeConfig struct {
 	PollMaxSeconds int    `json:"poll_max_seconds"`
 }
 
+type ServiceTarget struct {
+	ID   string `json:"id"`
+	Host string `json:"host"`
+	Port int    `json:"port"`
+}
+
 type SecurityConfig struct {
-	RequirePairedPeers bool     `json:"require_paired_peers"`
-	AllowedServices    []string `json:"allowed_services"`
+	RequirePairedPeers bool            `json:"require_paired_peers"`
+	AllowedServices    []string        `json:"allowed_services"`
+	ServiceTargets     []ServiceTarget `json:"service_targets"`
 }
 
 func Load(path string) (Config, error) {
@@ -106,13 +113,33 @@ func (c Config) Validate() error {
 	seen := make(map[string]struct{}, len(c.Security.AllowedServices))
 	for _, service := range c.Security.AllowedServices {
 		service = strings.TrimSpace(service)
-		if service == "" {
-			return errors.New("security.allowed_services cannot contain empty values")
+		if !validServiceID(service) {
+			return fmt.Errorf("security.allowed_services contains invalid service ID %q", service)
 		}
 		if _, ok := seen[service]; ok {
 			return fmt.Errorf("security.allowed_services contains duplicate %q", service)
 		}
 		seen[service] = struct{}{}
+	}
+	targetIDs := make(map[string]struct{}, len(c.Security.ServiceTargets))
+	for _, target := range c.Security.ServiceTargets {
+		if !validServiceID(target.ID) {
+			return fmt.Errorf("security.service_targets contains invalid service ID %q", target.ID)
+		}
+		if _, ok := seen[target.ID]; !ok {
+			return fmt.Errorf("service target %q is not present in allowed_services", target.ID)
+		}
+		if _, exists := targetIDs[target.ID]; exists {
+			return fmt.Errorf("security.service_targets contains duplicate %q", target.ID)
+		}
+		ip := net.ParseIP(strings.TrimSpace(target.Host))
+		if ip == nil || !ip.IsLoopback() {
+			return fmt.Errorf("service target %q must use a literal loopback IP address", target.ID)
+		}
+		if target.Port < 1 || target.Port > 65535 {
+			return fmt.Errorf("service target %q port must be between 1 and 65535", target.ID)
+		}
+		targetIDs[target.ID] = struct{}{}
 	}
 	return nil
 }
@@ -146,6 +173,19 @@ func validHostname(host string) bool {
 			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+
+func validServiceID(value string) bool {
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for _, r := range value {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.') {
+			return false
 		}
 	}
 	return true
