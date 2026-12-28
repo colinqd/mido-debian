@@ -1,7 +1,7 @@
 # ERCP implementation ADR 001 — Go dependency strategy
 
-Status: accepted for prototype; dependencies are not yet added to go.mod
-Date: 2026-12-25
+Status: accepted; IMAP dependency pinned in go.mod at v2.0.0-beta.10. Mailbox adapters remain prototype code; production readiness and provider interoperability are not established.
+Date: 2026-12-28
 
 ## Context
 
@@ -15,9 +15,10 @@ The mido agent must run on Debian 13 and later on the Redmi Note 4X, while suppo
 
 ### IMAP
 - Prototype against github.com/emersion/go-imap/v2 at the exact v2.0.0-beta.10 release, isolated under internal/mailbox/imap.
-- Reason: the v2 package is actively published and exposes an IMAP4rev2 client, UID-oriented operations and built-in IDLE command support. The module is explicitly pre-stable; pin the exact version, keep it behind the provider adapter, and do not expose its types outside that package.
+- Reason: the v2 package exposes an IMAP4rev2 client, UID-oriented operations and built-in IDLE command support. The module is explicitly pre-stable; pin the exact version, keep it behind the provider adapter, and do not expose its types outside that package.
 - Before production deployment, run interoperability tests against Gmail, Outlook.com, Microsoft 365 and a generic IMAP server. If beta instability or compatibility defects are found, evaluate stable v1.2.1 or another maintained implementation; do not silently upgrade major versions.
 - IDLE is an optimization only. UIDVALIDITY + UID reconciliation remains authoritative and must recover after disconnects, IDLE timeouts and mailbox resets.
+- The prototype limits each fetch to 100 messages by default and scans only the newest 500 messages after UIDVALIDITY changes. ERCP message expiry and replay checks remain separate protocol responsibilities.
 
 ### SMTP and OAuth
 - Use Go's standard net/smtp client initially, behind internal/mailbox/smtp; implement SASL XOAUTH2 Auth using a token-source interface rather than embedding provider OAuth code in the transport.
@@ -34,15 +35,15 @@ The mido agent must run on Debian 13 and later on the Redmi Note 4X, while suppo
 ### Dependency hygiene
 - Pin exact versions in go.mod and commit go.sum.
 - Review license, Go version requirements, transitive dependencies and maintenance status before adding each dependency.
-- Add govulncheck or equivalent dependency vulnerability checks to CI after the first runtime dependency is added.
+- CI runs pinned govulncheck v1.11.0 against the Go packages.
 - No dependency may log authentication payloads, mailbox bodies, SDP or tokens by default.
 
 ## Consequences
 
-- The first IMAP adapter will use a pre-stable major version but is isolated and version-pinned. This is a deliberate prototype trade-off, not a claim of production stability.
+- The first IMAP adapter uses a pre-stable major version but is isolated and version-pinned. This is a deliberate prototype trade-off, not a claim of production stability.
 - Provider OAuth flows must be implemented and tested separately; the IMAP/SMTP transport only consumes short-lived access tokens.
 - Pion v4 is selected for stability; v5 can be evaluated after it reaches a stable release and the project has interop coverage.
-- M0 remains dependency-light. The dependencies are added in M1/M4 when their adapters are actually implemented.
+- M0 remains dependency-light. The IMAP dependency is now included with the M1 adapter; Pion remains deferred to M4.
 
 ## References
 
