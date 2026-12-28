@@ -179,11 +179,11 @@ func validHostname(host string) bool {
 }
 
 func validServiceID(value string) bool {
-	if value == "" || len(value) > 64 {
+	if len(value) == 0 || len(value) > 48 || value[0] < 'a' || value[0] > 'z' {
 		return false
 	}
-	for _, r := range value {
-		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.') {
+	for _, r := range value[1:] {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
 			return false
 		}
 	}
