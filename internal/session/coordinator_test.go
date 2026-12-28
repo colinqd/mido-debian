@@ -143,7 +143,6 @@ func TestStoreRejectsIllegalStateTransition(t *testing.T) {
 	}
 }
 
-
 func TestCoordinatorProcessorAdaptsAuthenticatedMessages(t *testing.T) {
 	store, err := NewStore(filepath.Join(t.TempDir(), "state"))
 	if err != nil {
