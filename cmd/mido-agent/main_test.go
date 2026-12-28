@@ -338,7 +338,7 @@ func TestSessionCLIRequiresLocalServiceApproval(t *testing.T) {
     "smtp":{"host":"smtp.example.com","port":465,"tls_mode":"implicit"}
   },
   "runtime":{"state_dir":"` + stateDir + `","max_message_size":2048,"poll_min_seconds":15,"poll_max_seconds":30},
-  "security":{"require_paired_peers":true,"allowed_services":["ssh","web"]}
+  "security":{"require_paired_peers":true,"allowed_services":["ssh","web"],"service_targets":[{"id":"ssh","host":"127.0.0.1","port":22},{"id":"web","host":"127.0.0.1","port":8080}]}
 }`)
 	if err := os.WriteFile(configPath, configData, 0600); err != nil {
 		t.Fatal(err)
