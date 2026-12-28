@@ -23,6 +23,9 @@ import (
 	mailimap "github.com/colinqd/mido-debian/internal/mailbox/imap"
 	mailrunner "github.com/colinqd/mido-debian/internal/mailbox/runner"
 	"github.com/colinqd/mido-debian/internal/mailbox/secretfile"
+	mailoutbox "github.com/colinqd/mido-debian/internal/mailbox/outbox"
+	"github.com/colinqd/mido-debian/internal/mailbox/outboxworker"
+	mailsmtp "github.com/colinqd/mido-debian/internal/mailbox/smtp"
 	"github.com/colinqd/mido-debian/internal/replay"
 	"github.com/colinqd/mido-debian/internal/service"
 	sessioncoord "github.com/colinqd/mido-debian/internal/session"
@@ -324,7 +327,9 @@ func printUsage(output io.Writer) {
 		"  session list --state-dir ABSOLUTE_PATH\n"+
 		"  session approve --state-dir ABSOLUTE_PATH --config config.json --session-id ID --services ID[,ID]\n"+
 		"  session reject|close --state-dir ABSOLUTE_PATH --session-id ID [--reason TEXT]\n"+
-		"  mail receive --config config.json  (MIDO_MAILBOX_SECRET_FILE must point to a private credential file)\n\n"+
+		"  mail receive --config config.json\n"+
+		"  mail send-worker --config config.json  (uses the durable SMTP outbox)\n"+
+		"  MIDO_MAILBOX_SECRET_FILE must point to a private credential file\n\n"+
 		"Identity commands never export private keys. Peer import creates a pending record;\n"+
 		"approval requires an independently verified fingerprint. Mail does not approve peers.")
 }
@@ -454,8 +459,8 @@ func writeJSONResult(stdout, stderr io.Writer, value any, operation string) int 
 }
 
 func runMail(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "receive" {
-		fmt.Fprintln(stderr, "mail requires the receive subcommand")
+	if len(args) == 0 || (args[0] != "receive" && args[0] != "send-worker") {
+		fmt.Fprintln(stderr, "mail requires receive or send-worker")
 		return 2
 	}
 	flags := flag.NewFlagSet("mido-agent mail receive", flag.ContinueOnError)
@@ -471,8 +476,14 @@ func runMail(args []string, stdout, stderr io.Writer) int {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := runMailboxReceiver(ctx, *configPath); err != nil && !errors.Is(err, context.Canceled) {
-		fmt.Fprintln(stderr, "mail receiver stopped:", err)
+	var runErr error
+	if args[0] == "receive" {
+		runErr = runMailboxReceiver(ctx, *configPath)
+	} else {
+		runErr = runMailboxSender(ctx, *configPath)
+	}
+	if runErr != nil && !errors.Is(runErr, context.Canceled) {
+		fmt.Fprintln(stderr, "mail worker stopped:", runErr)
 		return 1
 	}
 	_ = stdout
@@ -550,4 +561,37 @@ func runMailboxReceiver(ctx context.Context, configPath string) error {
 		RetryMax: time.Duration(cfg.Runtime.PollMaxSeconds) * time.Second,
 	}
 	return r.Run(ctx)
+}
+
+
+func runMailboxSender(ctx context.Context, configPath string) error {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return err
+	}
+	credentialPath := os.Getenv("MIDO_MAILBOX_SECRET_FILE")
+	secrets, err := secretfile.New(credentialPath)
+	if err != nil {
+		return err
+	}
+	sender, err := mailsmtp.New(mailsmtp.Config{
+		Endpoint:       cfg.Mailbox.SMTP,
+		Address:        cfg.Mailbox.Address,
+		Username:       cfg.Mailbox.Address,
+		AuthMode:       cfg.Mailbox.Auth,
+		MaxMessageSize: cfg.Runtime.MaxMessageSize,
+	}, mailsmtp.SecretFunc(secrets.Secret))
+	if err != nil {
+		return fmt.Errorf("initialize SMTP sender: %w", err)
+	}
+	queue, err := mailoutbox.New(cfg.Runtime.StateDir)
+	if err != nil {
+		return fmt.Errorf("open SMTP outbox: %w", err)
+	}
+	worker := outboxworker.Worker{
+		Queue:    queue,
+		Sender:   sender,
+		Interval: time.Duration(cfg.Runtime.PollMinSeconds) * time.Second,
+	}
+	return worker.Run(ctx)
 }
