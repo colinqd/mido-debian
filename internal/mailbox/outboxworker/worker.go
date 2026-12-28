@@ -15,6 +15,7 @@ type Worker struct {
 	Sender   mailbox.Sender
 	Interval time.Duration
 	Clock    func() time.Time
+	OnError  func(error)
 }
 
 func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
@@ -64,7 +65,9 @@ func (w *Worker) Run(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, _ = w.RunOnce(ctx)
+		if _, err := w.RunOnce(ctx); err != nil && w.OnError != nil {
+			w.OnError(err)
+		}
 		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
