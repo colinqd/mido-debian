@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -244,4 +245,28 @@ func cloneSession(r SessionRecord) SessionRecord {
 func clonePresence(r PresenceRecord) PresenceRecord {
 	r.Capabilities = append([]string(nil), r.Capabilities...)
 	return r
+}
+
+
+func validDeviceID(value string) bool {
+	if len(value) != 58 || len(value) < 6 || value[:6] != "mido1-" { return false }
+	for _, c := range value[6:] {
+		if !((c >= 'a' && c <= 'z') || (c >= '2' && c <= '7')) { return false }
+	}
+	return true
+}
+
+func validMessageID(value string) bool { return validBase64URL(value, 16) }
+
+func validBase64URL(value string, size int) bool {
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	return err == nil && len(raw) == size
+}
+
+func validIdentifier(value string, max int) bool {
+	if value == "" || len(value) > max { return false }
+	for _, c := range value {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') { return false }
+	}
+	return true
 }
