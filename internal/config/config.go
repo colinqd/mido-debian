@@ -30,8 +30,8 @@ type MailboxConfig struct {
 }
 
 type ServerEndpoint struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
 	TLSMode string `json:"tls_mode"`
 }
 
