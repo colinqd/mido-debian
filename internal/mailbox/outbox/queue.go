@@ -43,14 +43,14 @@ const (
 )
 
 type Item struct {
-	ID            string    `json:"id"`
-	Message       mailbox.OutboundMessage `json:"message"`
-	Status        Status    `json:"status"`
-	Attempts      uint32    `json:"attempts"`
-	CreatedAt     int64     `json:"created_at"`
-	NextAttemptAt int64     `json:"next_attempt_at"`
-	LeaseUntil    int64     `json:"lease_until,omitempty"`
-	SentAt        int64     `json:"sent_at,omitempty"`
+	ID            string                   `json:"id"`
+	Message       mailbox.OutboundMessage  `json:"message"`
+	Status        Status                   `json:"status"`
+	Attempts      uint32                   `json:"attempts"`
+	CreatedAt     int64                    `json:"created_at"`
+	NextAttemptAt int64                    `json:"next_attempt_at"`
+	LeaseUntil    int64                    `json:"lease_until,omitempty"`
+	SentAt        int64                    `json:"sent_at,omitempty"`
 }
 
 type diskState struct {
