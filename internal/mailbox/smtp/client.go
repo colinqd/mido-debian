@@ -142,7 +142,11 @@ func (c *Client) Send(ctx context.Context, message mailbox.OutboundMessage) erro
 	}
 	if err := client.Auth(verifiedTLSAuth{delegate: smtpAuth}); err != nil {
 		// Do not propagate a provider's AUTH diagnostic: a hostile endpoint
-		// could echo credential material in its response text.
+		// could echo credential material in its response text. Preserve only
+		// the safe capability failure emitted by our XOAUTH2 adapter.
+		if errors.Is(err, mailauth.ErrXOAUTH2Unavailable) {
+			return errors.New("SMTP server did not advertise XOAUTH2 on the verified TLS session")
+		}
 		return errors.New("SMTP authentication failed")
 	}
 
