@@ -161,9 +161,9 @@ func TestCoordinatorProcessorAdaptsAuthenticatedMessages(t *testing.T) {
 	peer := testDeviceID(t)
 	messageID := base64.RawURLEncoding.EncodeToString(make([]byte, 16))
 	message := testMessage("presence", peer, messageID, PresencePayload{
-		Status: "online",
+		Status:       "online",
 		Capabilities: []string{"webrtc-datachannel"},
-		BootID: "boot-id-12345678",
+		BootID:       "boot-id-12345678",
 	}, now)
 	if err := processor.Process(context.Background(), message); err != nil {
 		t.Fatal(err)
@@ -177,9 +177,9 @@ func TestCoordinatorProcessorAdaptsAuthenticatedMessages(t *testing.T) {
 	cancel()
 	otherPeer := testDeviceID(t)
 	otherMessage := testMessage("presence", otherPeer, messageID, PresencePayload{
-		Status: "online",
+		Status:       "online",
 		Capabilities: []string{"webrtc-datachannel"},
-		BootID: base64.RawURLEncoding.EncodeToString([]byte("boot-id-12345678")),
+		BootID:       "boot-id-12345678",
 	}, now)
 	if err := processor.Process(ctx, otherMessage); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled processor error = %v", err)
