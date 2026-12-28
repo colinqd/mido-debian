@@ -204,10 +204,10 @@ func (q *Queue) PruneSent(before time.Time) (int, error) {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	removed := make([]string, 0)
+	removed := make(map[string]Item)
 	for id, item := range q.items {
 		if item.Status == Sent && item.SentAt > 0 && item.SentAt < before.Unix() {
-			removed = append(removed, id)
+			removed[id] = item
 			delete(q.items, id)
 		}
 	}
@@ -215,9 +215,8 @@ func (q *Queue) PruneSent(before time.Time) (int, error) {
 		return 0, nil
 	}
 	if err := q.persistLocked(); err != nil {
-		for _, id := range removed {
-			// The original record is retained in the snapshot below.
-			_ = id
+		for id, item := range removed {
+			q.items[id] = item
 		}
 		return 0, err
 	}
