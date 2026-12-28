@@ -392,3 +392,15 @@ func TestMailCommandValidatesSubcommandAndConfigBeforeConnecting(t *testing.T) {
 		t.Fatalf("missing SMTP worker config code = %d, want 1", code)
 	}
 }
+
+
+func TestMailAnnounceRequiresConfiguredPeerMailbox(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	configPath := writeTestConfig(t)
+	if code := run([]string{"mail", "announce", "--config", configPath, "--peer-device-id", "mido1-" + strings.Repeat("a", 52)}, &stdout, &stderr); code != 1 {
+		t.Fatalf("announce without peer mapping code = %d, want 1; stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "peer mailbox address is not configured") {
+		t.Fatalf("unexpected announce error: %s", stderr.String())
+	}
+}
