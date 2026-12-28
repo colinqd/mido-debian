@@ -10,7 +10,7 @@ The mido agent must run on Debian 13 and later on the Redmi Note 4X, while suppo
 ## Decisions
 
 ### Go baseline
-- Keep the Go module at Go 1.25.x for CI and development.
+- Keep the Go module at Go 1.27.5 for CI and development.
 - Confirm the handset's actual GOARCH and installed toolchain before choosing the final cross-compile target. Do not assume architecture based only on the SoC.
 
 ### IMAP
@@ -40,7 +40,7 @@ The mido agent must run on Debian 13 and later on the Redmi Note 4X, while suppo
 
 ## Consequences
 
-- The first IMAP adapter uses a pre-stable major version but is isolated and version-pinned. This is a deliberate prototype trade-off, not a claim of production stability.
+- The first IMAP adapter uses a pre-stable major version but is isolated and version-pinned. This is a deliberate prototype trade-off, not a claim of production stability. HPKE uses the Go standard library in Go 1.27.5 and adds no external HPKE dependency.
 - Provider OAuth flows must be implemented and tested separately; the IMAP/SMTP transport only consumes short-lived access tokens.
 - Pion v4 is selected for stability; v5 can be evaluated after it reaches a stable release and the project has interop coverage.
 - M0 remains dependency-light. The IMAP dependency is now included with the M1 adapter; Pion remains deferred to M4.
