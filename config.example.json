@@ -24,6 +24,7 @@
   },
   "security": {
     "require_paired_peers": true,
-    "allowed_services": ["ssh-admin", "http-health"]
+    "allowed_services": ["ssh-admin", "http-health"],
+    "service_targets": []
   }
 }
