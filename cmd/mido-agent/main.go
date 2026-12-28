@@ -23,9 +23,9 @@ import (
 	"github.com/colinqd/mido-debian/internal/mailbox/cursorstore"
 	"github.com/colinqd/mido-debian/internal/mailbox/ercphandler"
 	mailimap "github.com/colinqd/mido-debian/internal/mailbox/imap"
+	"github.com/colinqd/mido-debian/internal/mailbox/outbound"
 	mailoutbox "github.com/colinqd/mido-debian/internal/mailbox/outbox"
 	"github.com/colinqd/mido-debian/internal/mailbox/outboxworker"
-	"github.com/colinqd/mido-debian/internal/mailbox/outbound"
 	mailrunner "github.com/colinqd/mido-debian/internal/mailbox/runner"
 	"github.com/colinqd/mido-debian/internal/mailbox/secretfile"
 	mailsmtp "github.com/colinqd/mido-debian/internal/mailbox/smtp"
@@ -608,7 +608,6 @@ func runMailboxSender(ctx context.Context, configPath string, stderr io.Writer) 
 	}
 	return worker.Run(ctx)
 }
-
 
 func runMailAnnounce(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("mido-agent mail announce", flag.ContinueOnError)
