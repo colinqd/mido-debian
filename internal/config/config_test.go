@@ -99,3 +99,41 @@ func TestAllowsSTARTTLSMode(t *testing.T) {
 		t.Fatalf("expected STARTTLS mode to be accepted: %v", err)
 	}
 }
+
+
+func TestAcceptsExplicitLoopbackServiceTarget(t *testing.T) {
+	body := strings.Replace(validConfig,
+		`"allowed_services": ["ssh-admin", "http-health"]`,
+		`"allowed_services": ["ssh-admin", "http-health"], "service_targets": [{"id":"ssh-admin","host":"127.0.0.1","port":22}]`, 1)
+	cfg, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatalf("Load() rejected a valid loopback target: %v", err)
+	}
+	if len(cfg.Security.ServiceTargets) != 1 || cfg.Security.ServiceTargets[0].ID != "ssh-admin" {
+		t.Fatalf("service targets = %+v", cfg.Security.ServiceTargets)
+	}
+}
+
+func TestRejectsUnsafeServiceTargetMappings(t *testing.T) {
+	tests := []struct {
+		name string
+		target string
+	}{
+		{name: "LAN address", target: `{"id":"ssh-admin","host":"192.168.1.20","port":22}`},
+		{name: "public address", target: `{"id":"ssh-admin","host":"8.8.8.8","port":53}`},
+		{name: "hostname", target: `{"id":"ssh-admin","host":"localhost","port":22}`},
+		{name: "wildcard", target: `{"id":"ssh-admin","host":"0.0.0.0","port":22}`},
+		{name: "unlisted ID", target: `{"id":"admin-shell","host":"127.0.0.1","port":22}`},
+		{name: "invalid port", target: `{"id":"ssh-admin","host":"127.0.0.1","port":70000}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			body := strings.Replace(validConfig,
+				`"allowed_services": ["ssh-admin", "http-health"]`,
+				`"allowed_services": ["ssh-admin", "http-health"], "service_targets": [`+test.target+`]`, 1)
+			if _, err := Load(writeConfig(t, body)); err == nil {
+				t.Fatal("Load() accepted an unsafe service target")
+			}
+		})
+	}
+}
