@@ -592,6 +592,9 @@ func runMailboxSender(ctx context.Context, configPath string) error {
 		Queue:    queue,
 		Sender:   sender,
 		Interval: time.Duration(cfg.Runtime.PollMinSeconds) * time.Second,
+		OnError: func(err error) {
+			fmt.Fprintln(os.Stderr, "SMTP outbox delivery will retry:", err)
+		},
 	}
 	return worker.Run(ctx)
 }
