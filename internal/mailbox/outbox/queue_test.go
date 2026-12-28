@@ -119,6 +119,10 @@ Bcc: victim@example.invalid"
 	if err := queue.Enqueue(testID(3), bad, time.Now()); err == nil {
 		t.Fatal("accepted recipient header injection")
 	}
+	mismatch := testMessage(testID(4))
+	if err := queue.Enqueue(testID(5), mismatch, time.Now()); err == nil {
+		t.Fatal("accepted outbox key that differs from ERCP message_id")
+	}
 	path := filepath.Join(dir, fileName)
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
