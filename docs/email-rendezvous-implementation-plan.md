@@ -1,6 +1,6 @@
 # ERCP v1 implementation plan
 
-Status: M0 complete; M1 transport adapters, local TLS IMAP/SMTP protocol integration tests, secure UID checkpoint storage, and an at-least-once receive runner are implemented and pass Go 1.27.5 CI. M2 identity and encrypted-envelope prototypes are now present; pairing, replay persistence, and runtime handler integration remain incomplete. Provider interoperability, two-account end-to-end delivery, OAuth onboarding, and CLI service wiring remain open. No real mailbox credentials used and no runtime code deployed.
+Status: M0 complete; M1 local transport tests, cursor persistence and runner library pass Go 1.27.5 CI. M2 identity, HPKE/Ed25519 envelope, explicit peer-trust store and durable replay cache are implemented on this branch; the latest trust/replay CI and crash-consistency review remain pending. No real mailbox credentials used and no runtime code deployed.
 Branch: design/signaling-ddns-network-architecture
 Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
 
@@ -19,14 +19,19 @@ The first increment does not attempt P2P networking, arbitrary service forwardin
 ## 2. Current implementation status
 
 - [x] Go M0 scaffold, strict configuration validation, provider-neutral mailbox interfaces, session state machine and loopback-only service allow-list.
-- [x] XOAUTH2 SASL frame adapter with token redaction and TLS-only SMTP auth wrapper.
-- [x] SMTP submission adapter: implicit TLS / STARTTLS, XOAUTH2 or provider-issued app password, bounded ERCP v1 JSON/MIME payload.
-- [x] IMAP receive adapter: implicit TLS / STARTTLS, XOAUTH2 or provider-issued app password, readonly mailbox access, UIDVALIDITY + UID cursor, bounded UID batches, BODY.PEEK[] and bounded MIME parsing.
-- [x] IMAP IDLE notifications with periodic poll fallback; IDLE is not treated as the durable cursor.
-- [x] Local TLS IMAP and SMTP protocol integration tests, secure UID checkpoint storage, and at-least-once receive runner library.
-- [ ] Two-mailbox end-to-end delivery, reconnect/failure injection, and real-provider interoperability; no provider support claim until tested.
-- [ ] Gmail and Microsoft OAuth onboarding, token refresh, and protected local secret storage.
-- [ ] Wire adapters into the long-running CLI service behind verified pairing/signature/replay handling; inbound actions remain disabled.
+- [x] XOAUTH2 SASL adapter and SMTP submission adapter: implicit TLS / STARTTLS, TLS-only XOAUTH2 and bounded ERCP MIME.
+- [x] IMAP receiver adapter: TLS / STARTTLS, UIDVALIDITY + UID cursor, read-only bounded fetch, IDLE with polling fallback.
+- [x] Local TLS IMAP and SMTP protocol integration tests pass on Go 1.27.5 CI.
+- [x] Private atomic UID cursor checkpoint and at-least-once receiver runner library; not yet enabled by CLI.
+- [x] Device identity prototype: Ed25519 signing key + X25519 HPKE recipient key, DeviceID/key fingerprints, private local persistence.
+- [x] ERCP envelope prototype: RFC 9180 HPKE Base profile, Ed25519 signature, RFC 8785 JCS canonicalization, expiry/type/size checks.
+- [x] Explicit peer trust store: pending import, independent fingerprint approval, trusted lookup and revocation.
+- [x] Durable replay cache prototype keyed by sender DeviceID + message ID.
+- [ ] Latest trust/replay commit CI, concurrent access, disk-full/failure recovery and restart tests verified green.
+- [ ] Secure inbox processing transaction / idempotency semantics before wiring the runner into CLI.
+- [ ] Two-account end-to-end mailbox delivery and provider OAuth interoperability (Gmail, Microsoft 365/Outlook.com, generic IMAP/SMTP).
+- [ ] Cross-language JCS/HPKE fixtures and RFC 9180 vectors; external cryptographic review.
+- [ ] CLI pairing workflow and authenticated message handler; no inbound command execution until these checks are wired and tested.
 
 ## 3. Proposed repository layout
 
@@ -106,13 +111,12 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 - [ ] Wire adapters into the long-running CLI service behind an authenticated ERCP handler; keep inbound actions disabled until M2 pairing/signature/replay checks exist.
 
 ### M2 — ERCP identity and envelope
-- [x] Security ADR 002 approved; fixed Ed25519 + RFC 9180 HPKE suite and RFC 8785 JCS profile documented.
-- [x] Device identity key generation/loading, public-bundle validation, key fingerprints, and private file permissions implemented.
-- [x] Signed/encrypted ERCP envelope Seal/Open prototype with sender trust input, metadata binding, expiry, and tamper tests.
-- [ ] Explicit peer trust store, out-of-band pairing approval, key rotation/revocation.
-- [ ] Durable replay cache, duplicate message ID rejection, and crash-safe action/checkpoint transaction semantics.
-- [ ] RFC 9180 and RFC 8785 conformance vectors plus cross-language interoperability fixtures.
-- [ ] Wire verified envelope handling into mailbox runner; keep all actions disabled until trust and replay checks are complete.
+- [x] Define security profile in ADR #002: Ed25519, RFC 9180 HPKE Base (X25519/HKDF-SHA256/AES-128-GCM), RFC 8785 JCS.
+- [x] Implement local device identity generation/persistence and signed encrypted envelope prototype.
+- [x] Implement pending/trusted/revoked peer records and durable sender/message-ID replay cache prototypes.
+- [ ] Latest trust/replay code passes CI and restart/failure tests.
+- [ ] Pairing approval UX/out-of-band fingerprint workflow and cross-language test vectors.
+- [ ] Integrate verify -> trust -> expiry -> replay -> durable idempotent inbox -> authorized handler as one crash-safe processing path.
 
 ### M3 — Presence and session coordination
 - Two test agents exchange presence, request, offer, answer and status messages.
