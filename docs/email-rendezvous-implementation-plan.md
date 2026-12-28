@@ -1,6 +1,6 @@
 # ERCP v1 implementation plan
 
-Status: M0 complete; M1 prototype transport adapters implemented, with provider interoperability and local mail-server integration tests still pending. No real mailbox credentials used and no runtime code deployed.
+Status: M0 complete; M1 transport adapters, local TLS IMAP/SMTP protocol integration tests, secure UID checkpoint storage, and an at-least-once receive runner are implemented and pass Go 1.25 CI. Provider interoperability, two-account end-to-end delivery, OAuth onboarding, and CLI service wiring remain open. No real mailbox credentials used and no runtime code deployed.
 Branch: design/signaling-ddns-network-architecture
 Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
 
@@ -47,7 +47,7 @@ Keep packages small and provider-specific behavior behind interfaces. No credent
 
 ## 4. Configuration model
 
-Non-secret configuration:
+The current non-secret configuration is strict JSON (`config.example.json`); unknown fields and trailing JSON values are rejected. Non-secret configuration:
 - device label and generated DeviceID reference;
 - IMAP host, port, TLS mode, mailbox folder;
 - SMTP host, port, TLS mode, sender identity;
@@ -98,8 +98,11 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 
 ### M1 — Mailbox transport
 - [x] Provider-neutral interface and SMTP/IMAP transport adapters implemented as development prototypes.
-- [ ] Local mail-server integration tests and end-to-end two-mailbox tests pass.
-- [ ] Gmail and Microsoft OAuth flows documented separately; do not claim support until tested against real test accounts.
+- [x] Local TLS IMAP and SMTP protocol integration tests pass on Go 1.25 CI; IMAP tests cover UIDVALIDITY reset and replay-free cursor polling.
+- [x] Atomic cursor checkpoint store and at-least-once receiver runner library pass race tests; the runner is not yet enabled by the CLI.
+- [ ] Two-mailbox end-to-end test and provider interoperability (Gmail, Outlook.com/Microsoft 365, generic IMAP/SMTP).
+- [ ] Provider-specific Gmail and Microsoft OAuth onboarding, token refresh, and protected local secret storage.
+- [ ] Wire adapters into the long-running CLI service behind an authenticated ERCP handler; keep inbound actions disabled until M2 pairing/signature/replay checks exist.
 
 ### M2 — ERCP identity and envelope
 - Protocol ADR approved.
@@ -127,7 +130,7 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 ## 9. Open engineering decisions
 
 - Confirm handset userspace architecture and available Go toolchain before selecting build target; do not infer solely from phone model.
-- Select Go version and dependency versions at scaffold time; pin modules and review maintenance/security posture.
+- Go baseline 1.25.x and the prototype IMAP dependency are pinned; re-evaluate the pre-stable go-imap/v2 dependency before production release.
 - Select and document exact HPKE implementation and suite; illustrative primitive list is not a frozen cryptographic specification.
 - Determine one mailbox per device versus dedicated shared coordination mailbox; per-device accounts are safer for credential isolation.
 - Evaluate whether email-only SDP exchange has acceptable setup latency. If not, retain email for discovery/pairing and add a separate real-time signaling channel.
