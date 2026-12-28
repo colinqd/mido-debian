@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"strings"
 	"path/filepath"
 	"testing"
 	"time"
@@ -71,12 +72,7 @@ func TestCoordinatorRequiresLocalAuthorizationAndKeepsStatusAdvisory(t *testing.
 	after, _ := store.GetSession(req.SessionID)
 	if after.State != before.State || after.RemoteStatus != "connected" { t.Fatalf("remote status changed local state: before=%s after=%s",before.State,after.State) }
 	if after.OfferDigest == "" || after.AnswerDigest == "" { t.Fatal("SDP digests were not persisted") }
-	data, err := os.ReadFile(filepath.Join(filepath.Join(filepath.Dir(filepath.Dir(store.path)), "state"), storeFile))
-	if err == nil && (contains(string(data),"v=0") || contains(string(data),"a=ice-pwd")) { t.Fatal("raw SDP was persisted") }
-}
-
-func contains(s, sub string) bool { return len(sub) > 0 && len(s) >= len(sub) && (s == sub || index(s,sub) >= 0) }
-func index(s, sub string) int {
-	for i:=0;i+len(sub)<=len(s);i++ { if s[i:i+len(sub)]==sub { return i } }
-	return -1
+	data, err := os.ReadFile(store.path)
+	if err != nil { t.Fatal(err) }
+	if strings.Contains(string(data), "v=0") || strings.Contains(string(data), "a=ice-pwd") { t.Fatal("raw SDP was persisted") }
 }
