@@ -453,7 +453,6 @@ func writeJSONResult(stdout, stderr io.Writer, value any, operation string) int 
 	return 0
 }
 
-
 func runMail(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "receive" {
 		fmt.Fprintln(stderr, "mail requires the receive subcommand")
