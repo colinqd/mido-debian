@@ -16,6 +16,7 @@ import (
 	"github.com/colinqd/mido-debian/internal/config"
 	"github.com/colinqd/mido-debian/internal/identity"
 	sessioncoord "github.com/colinqd/mido-debian/internal/session"
+	"github.com/colinqd/mido-debian/internal/service"
 	"github.com/colinqd/mido-debian/internal/trust"
 )
 
@@ -372,7 +373,12 @@ func runSession(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "load session approval configuration:", err)
 			return 2
 		}
-		allowed = cfg.Security.AllowedServices
+		registry, err := service.NewRegistry(cfg.Security.ServiceTargets)
+		if err != nil {
+			fmt.Fprintln(stderr, "load service target registry:", err)
+			return 2
+		}
+		allowed = registry.IDs()
 	} else if *services != "" {
 		fmt.Fprintln(stderr, "session reject/close do not accept --services")
 		return 2
