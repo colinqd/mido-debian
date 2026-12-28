@@ -386,4 +386,9 @@ func TestMailCommandValidatesSubcommandAndConfigBeforeConnecting(t *testing.T) {
 	if code := run([]string{"mail", "receive", "--config", missingConfig}, &stdout, &stderr); code != 1 {
 		t.Fatalf("missing mail config code = %d, want 1", code)
 	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"mail", "send-worker", "--config", missingConfig}, &stdout, &stderr); code != 1 {
+		t.Fatalf("missing SMTP worker config code = %d, want 1", code)
+	}
 }
