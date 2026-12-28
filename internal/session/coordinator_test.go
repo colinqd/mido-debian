@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"encoding/json"
 	"os"
 	"path/filepath"
