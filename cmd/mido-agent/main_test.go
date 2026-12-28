@@ -150,7 +150,6 @@ func TestPeerImportRejectsSymlinkAndMissingBundle(t *testing.T) {
 	}
 }
 
-
 func TestReadPublicBundleRejectsDuplicateAndUnknownJSONFields(t *testing.T) {
 	peer, err := identity.Generate()
 	if err != nil {
