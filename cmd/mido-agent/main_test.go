@@ -188,7 +188,6 @@ func TestReadPublicBundleRejectsDuplicateAndUnknownJSONFields(t *testing.T) {
 	}
 }
 
-
 func TestTwoDevicePairingCeremony(t *testing.T) {
 	stateA := t.TempDir()
 	stateB := t.TempDir()
