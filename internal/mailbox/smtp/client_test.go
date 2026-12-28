@@ -175,7 +175,6 @@ func TestValidSMTPHostRejectsHeaderInjection(t *testing.T) {
 	}
 }
 
-
 func startLocalSMTPServer(t *testing.T) (int, *x509.CertPool, <-chan []byte) {
 	t.Helper()
 
