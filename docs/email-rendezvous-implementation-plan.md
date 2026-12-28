@@ -1,6 +1,6 @@
 # ERCP v1 implementation plan
 
-Status: M0/M1 and the M2 security prototype pass Go 1.27.5 CI. The local identity/peer-management CLI, strict public-bundle JSON validation and reciprocal two-device pairing ceremony test pass CI run #58. Mailbox daemon wiring, durable business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no phone/runtime deployment performed.
+Status: M0/M1 and the M2 security prototype pass Go 1.27.5 CI. Local CLI pairing passed run #58; the authenticated runner/replay/checkpoint integration tests passed run #60. The production CLI mailbox daemon, durable business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no phone/runtime deployment performed.
 Branch: design/signaling-ddns-network-architecture
 Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
 
@@ -35,6 +35,7 @@ The first increment does not attempt P2P networking, arbitrary service forwardin
 - [ ] Durable business inbox/side-effect transaction and concrete idempotent processors before enabling the runner from CLI.
 - [x] Local CLI identity init/show and peer import/approve/list/revoke commands; imported peers stay pending until an independently verified fingerprint is supplied. Public-bundle import rejects symlinks, duplicate JSON properties, unknown fields and oversized files.
 - [x] Reciprocal two-device pairing ceremony test: both peers import pending, approve the peer fingerprint, reload their stores and only then expose the counterpart as trusted (CI run #58).
+- [x] Authenticated runner integration tests: repeated mail delivery dispatches a message once; processor failure leaves the UID cursor unchanged; restart reloads the same identity/trust/replay state and safely resumes a pending reservation (CI run #60).
 - [ ] Real two-device fingerprint comparison over an independent authenticated channel and cross-language JCS/HPKE fixtures.
 - [ ] Two-account end-to-end mailbox delivery and provider OAuth interoperability (Gmail, Microsoft 365/Outlook.com, generic IMAP/SMTP).
 - [ ] Cross-language JCS/HPKE fixtures and RFC 9180 vectors; independent cryptographic review.
@@ -137,7 +138,8 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 - [x] Automated reciprocal pairing ceremony over two independent state directories; the out-of-band fingerprint comparison is represented by the independently supplied approval code.
 - [ ] Real device-to-device fingerprint verification ceremony and cross-language JCS/HPKE test vectors.
 - [x] Authenticated handler library enforces verify -> trust -> recipient/expiry -> replay reservation -> processor -> completion.
-- [ ] Wire a durable idempotent business inbox and the handler/runner into CLI with crash/failure injection.
+- [x] Runner integration tests verify duplicate suppression, cursor hold on failure, and replay recovery after restart (CI run #60).
+- [ ] Wire a durable idempotent business inbox and the handler/runner into production CLI with crash/disk-failure injection.
 
 ### M3 — Presence and session coordination
 - Two test agents exchange presence, request, offer, answer and status messages.
