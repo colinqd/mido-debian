@@ -214,7 +214,7 @@ func appendTestERCPMessage(t *testing.T, user *imapmemserver.User, messageID str
 		time.Now().UTC().Format(time.RFC1123Z),
 		base64.StdEncoding.EncodeToString([]byte(body)),
 	)
-	if _, err := user.Append("INBOX", bytes.NewReader([]byte(raw)), nil); err != nil { t.Fatal(err) }
+	if _, err := user.Append("INBOX", bytes.NewReader([]byte(raw)), &imapv2.AppendOptions{}); err != nil { t.Fatal(err) }
 }
 
 func newIntegrationClient(t *testing.T, port int, roots *x509.CertPool) *Client {
