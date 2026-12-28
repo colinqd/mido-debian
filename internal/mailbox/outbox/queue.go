@@ -90,7 +90,7 @@ func (q *Queue) Enqueue(id string, message mailbox.OutboundMessage, now time.Tim
 	if q == nil || now.IsZero() || !validID(id) {
 		return errors.New("outbox item identity or timestamp is invalid")
 	}
-	if err := validateMessage(message); err != nil {
+	if err := validateMessage(id, message); err != nil {
 		return err
 	}
 	q.mu.Lock()
@@ -268,7 +268,7 @@ func (q *Queue) load() error {
 		if !validID(item.ID) || item.CreatedAt <= 0 || item.NextAttemptAt <= 0 || item.Attempts > 100000 {
 			return errors.New("outbox item metadata is invalid")
 		}
-		if err := validateMessage(item.Message); err != nil {
+		if err := validateMessage(item.ID, item.Message); err != nil {
 			return err
 		}
 		if item.Status != Pending && item.Status != Leased && item.Status != Sent {
@@ -339,7 +339,7 @@ func (q *Queue) persistLocked() error {
 	return dir.Sync()
 }
 
-func validateMessage(message mailbox.OutboundMessage) error {
+func validateMessage(id string, message mailbox.OutboundMessage) error {
 	recipient, err := mail.ParseAddress(message.To)
 	if err != nil || recipient.Address != strings.TrimSpace(message.To) || strings.TrimSpace(message.To) != message.To {
 		return errors.New("outbox recipient must be one plain email address")
@@ -349,6 +349,19 @@ func validateMessage(message mailbox.OutboundMessage) error {
 	}
 	if len(message.Body) == 0 || len(message.Body) > maxBody {
 		return errors.New("outbox message body size is invalid")
+	}
+	canonical, err := jcs.Transform(message.Body)
+	if err != nil {
+		return errors.New("outbox body is not canonicalizable ERCP JSON")
+	}
+	var envelope struct {
+		Protocol  string `json:"protocol"`
+		Version   int    `json:"version"`
+		MessageID string `json:"message_id"`
+	}
+	if err := json.Unmarshal(canonical, &envelope); err != nil ||
+		envelope.Protocol != "mido-ercp" || envelope.Version != 1 || envelope.MessageID != id {
+		return errors.New("outbox ID must match the ERCP v1 envelope message_id")
 	}
 	return nil
 }
