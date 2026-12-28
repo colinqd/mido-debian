@@ -113,6 +113,9 @@ func (s *Store) SaveSession(r SessionRecord) error {
 	if !existed && len(s.sessions) >= maxSessions {
 		return errors.New("session store capacity reached")
 	}
+	if existed && old.State != r.State && !CanTransition(old.State, r.State) {
+		return fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, old.State, r.State)
+	}
 	s.sessions[r.SessionID] = cloneSession(r)
 	if err := s.persistLocked(); err != nil {
 		if existed {
