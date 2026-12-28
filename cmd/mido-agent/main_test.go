@@ -404,3 +404,24 @@ func TestMailAnnounceRequiresConfiguredPeerMailbox(t *testing.T) {
 		t.Fatalf("unexpected announce error: %s", stderr.String())
 	}
 }
+
+
+func writeTestConfig(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	body := `{
+		"device": {"label":"test"},
+		"mailbox": {
+			"address":"device@example.invalid",
+			"auth":"oauth2",
+			"imap":{"host":"imap.example.invalid","port":993,"tls_mode":"implicit"},
+			"smtp":{"host":"smtp.example.invalid","port":465,"tls_mode":"implicit"}
+		},
+		"runtime":{"state_dir":"/tmp/mido-agent-test","max_message_size":1048576,"poll_min_seconds":30,"poll_max_seconds":300},
+		"security":{"require_paired_peers":true,"allowed_services":[]}
+	}`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
