@@ -46,6 +46,17 @@ func (s *Source) Secret(ctx context.Context) (string, error) {
 		return "", errors.New("mailbox credential file cannot be opened")
 	}
 	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || openedInfo.Mode().Perm()&0077 != 0 || !os.SameFile(info, openedInfo) {
+		return "", errors.New("mailbox credential file changed during open or is not private")
+	}
+	currentInfo, err := os.Lstat(s.Path)
+	if err != nil || currentInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openedInfo, currentInfo) {
+		return "", errors.New("mailbox credential file path changed during open")
+	}
+	if openedInfo.Size() > maxSecretBytes {
+		return "", errors.New("mailbox credential file exceeds size limit")
+	}
 	data, err := io.ReadAll(io.LimitReader(file, maxSecretBytes+1))
 	if err != nil || len(data) > maxSecretBytes {
 		return "", errors.New("mailbox credential file cannot be read within size limit")
