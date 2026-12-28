@@ -147,9 +147,9 @@ func TestHandlerLeavesPendingReservationForRetry(t *testing.T) {
 
 func TestHandlerRejectsMalformedEnvelope(t *testing.T) {
 	handler := &Handler{
-		Local:     identityMustGenerate(t),
-		Peers:     emptyPeerStore{},
-		Replay:    emptyReplayGuard{},
+		Local:  identityMustGenerate(t),
+		Peers:  emptyPeerStore{},
+		Replay: emptyReplayGuard{},
 		Processor: ProcessorFunc(func(context.Context, ercp.OpenedMessage) error {
 			t.Fatal("processor ran for malformed envelope")
 			return nil
