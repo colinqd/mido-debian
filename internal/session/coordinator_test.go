@@ -120,16 +120,16 @@ func TestStoreRejectsIllegalStateTransition(t *testing.T) {
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	record := SessionRecord{
-		SessionID: "transition-check",
-		PeerDeviceID: testDeviceID(t),
-		State: Requested,
-		Transport: "webrtc",
-		ClientNonce: base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+		SessionID:         "transition-check",
+		PeerDeviceID:      testDeviceID(t),
+		State:             Requested,
+		Transport:         "webrtc",
+		ClientNonce:       base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
 		RequestedServices: []string{"ssh"},
-		RequestedAt: now.Unix(),
-		ExpiresAt: now.Add(5*time.Minute).Unix(),
-		UpdatedAt: now.Unix(),
-		LastMessageID: base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+		RequestedAt:       now.Unix(),
+		ExpiresAt:         now.Add(5 * time.Minute).Unix(),
+		UpdatedAt:         now.Unix(),
+		LastMessageID:     base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
 	}
 	if err := store.SaveSession(record); err != nil {
 		t.Fatal(err)
