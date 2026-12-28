@@ -15,8 +15,8 @@ import (
 
 	"github.com/colinqd/mido-debian/internal/config"
 	"github.com/colinqd/mido-debian/internal/identity"
-	sessioncoord "github.com/colinqd/mido-debian/internal/session"
 	"github.com/colinqd/mido-debian/internal/service"
+	sessioncoord "github.com/colinqd/mido-debian/internal/session"
 	"github.com/colinqd/mido-debian/internal/trust"
 )
 
