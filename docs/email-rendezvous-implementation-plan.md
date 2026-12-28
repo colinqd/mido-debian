@@ -56,13 +56,14 @@ The CLI provides local key and peer administration only; it does not start the m
 
 - [x] Durable presence and session metadata store with strict JCS JSON, atomic replacement, 0700/0600 permissions, record limits, legal state-transition enforcement and SDP digest-only persistence.
 - [x] Authenticated coordinator accepts only verified OpenedMessage values; local authorization is the only path from REQUESTED to AUTHORIZED, and approved services must be a subset of the request and local loopback allowlist.
+- [x] CoordinatorProcessor adapter implements the authenticated handler processor interface and persists coordination state without executing network or shell actions.
 - [x] Session request idempotency, offer/answer sequencing, close transitions, remote status as advisory only, and tests for wrong peer, unapproved service, duplicate properties and SDP credential non-persistence.
 - [x] Local CLI session list/approve/reject/close commands; approval requires a configured loopback target mapping and cannot grant services outside the request or local mapping.
 - [x] Service target registry and strict config validation: literal loopback IP only (no hostnames, LAN/public/wildcard targets), valid TCP port, unique symbolic ID; empty target map is fail-closed by default.
 - [ ] Wire the coordinator to a durable idempotent business processor and authenticated mailbox runner; keep remote action execution disabled.
 - [ ] Cross-language signaling vectors, crash/disk failure injection, two-process locking policy and WebRTC P2P integration.
 
-M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). The service-target registry and config integration pass Go 1.27.5 CI run #108; only literal loopback IP targets and explicit TCP ports are accepted. This is a development-host library/CLI milestone only: no mailbox daemon, WebRTC transport, service forwarding, or handset deployment is enabled.
+M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). The service-target registry and config integration pass Go 1.27.5 CI run #108; only literal loopback IP targets and explicit TCP ports are accepted. The CoordinatorProcessor adapter and its cancellation/persistence tests pass Go 1.27.5 CI run #116. This is a development-host library/CLI milestone only: no mailbox daemon, WebRTC transport, service forwarding, or handset deployment is enabled.
 
 ## 3. Proposed repository layout
 
