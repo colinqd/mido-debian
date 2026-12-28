@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"sort"
 )
 
 var (
@@ -51,4 +52,17 @@ func (r *Registry) Resolve(id string) (Target, error) {
 		return Target{}, fmt.Errorf("%w: %s", ErrUnknownService, id)
 	}
 	return target, nil
+}
+
+
+func (r *Registry) IDs() []string {
+	if r == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(r.targets))
+	for id := range r.targets {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
 }
