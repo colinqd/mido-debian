@@ -14,7 +14,8 @@
       "host": "smtp.example.invalid",
       "port": 465,
       "tls_mode": "implicit"
-    }
+    },
+    "peer_mailboxes": []
   },
   "runtime": {
     "state_dir": "/var/lib/mido-agent",
