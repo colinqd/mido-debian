@@ -375,7 +375,6 @@ func TestSessionCLIRequiresLocalServiceApproval(t *testing.T) {
 	}
 }
 
-
 func TestMailCommandValidatesSubcommandAndConfigBeforeConnecting(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"mail", "unknown"}, &stdout, &stderr); code != 2 {
