@@ -25,7 +25,7 @@ const (
 	fileName = "outbox.json"
 	maxBytes = 4 << 20
 	maxItems = 512
-	maxBody  = 64 << 10
+	maxBody  = 256 << 10
 	leaseFor = 2 * time.Minute
 )
 
