@@ -563,7 +563,6 @@ func runMailboxReceiver(ctx context.Context, configPath string) error {
 	return r.Run(ctx)
 }
 
-
 func runMailboxSender(ctx context.Context, configPath string, stderr io.Writer) error {
 	cfg, err := config.Load(configPath)
 	if err != nil {
