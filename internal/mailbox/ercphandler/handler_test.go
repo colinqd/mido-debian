@@ -66,7 +66,7 @@ func TestHandlerVerifiesPeerAndIgnoresMailFromHeader(t *testing.T) {
 	handler, local, peer, now := setupHandler(t, processor)
 	body, err := ercp.Seal(
 		peer, local.PublicBundle(), "session-request",
-		[]byte("{"request_id":"r-1","service_id":"ssh-admin"}"),
+		[]byte("{\"request_id\":\"r-1\",\"service_id\":\"ssh-admin\"}"),
 		now, 5*time.Minute,
 	)
 	if err != nil {
@@ -103,7 +103,7 @@ func TestHandlerRejectsUntrustedPeerBeforeProcessor(t *testing.T) {
 	}
 	body, err := ercp.Seal(
 		unknown, local.PublicBundle(), "presence",
-		[]byte("{"state":"online"}"), now, time.Minute,
+		[]byte("{\"state\":\"online\"}"), now, time.Minute,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestHandlerLeavesPendingReservationForRetry(t *testing.T) {
 	})
 	handler, local, peer, now := setupHandler(t, processor)
 	body, err := ercp.Seal(
-		peer, local.PublicBundle(), "presence", []byte("{"state":"online"}"),
+		peer, local.PublicBundle(), "presence", []byte("{\"state\":\"online\"}"),
 		now, time.Minute,
 	)
 	if err != nil {
@@ -186,7 +186,6 @@ func (emptyReplayGuard) Complete(string, string) error {
 }
 
 func (emptyReplayGuard) Abandon(string, string) {}
-
 
 func TestHandlerRejectsPendingPeerBeforeProcessor(t *testing.T) {
 	local, err := identity.Generate()
