@@ -1,6 +1,6 @@
 # ERCP v1 implementation plan
 
-Status: M0 and M1 code-level gates pass Go 1.27.5 CI. M2 identity, HPKE/Ed25519 envelope, explicit peer trust, durable replay reservation and authenticated handler library also pass CI run #49. CLI wiring, business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no runtime code deployed.
+Status: M0/M1 and the M2 security prototype pass Go 1.27.5 CI. The local identity/peer-management CLI and strict public-bundle JSON validation also pass CI run #54. Mailbox daemon wiring, durable business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no phone/runtime deployment performed.
 Branch: design/signaling-ddns-network-architecture
 Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
 
@@ -29,11 +29,25 @@ The first increment does not attempt P2P networking, arbitrary service forwardin
 - [x] Durable replay reservation cache keyed by sender DeviceID + message ID, with pending/completed state and restart recovery.
 - [x] Authenticated handler library: untrusted header lookup -> trusted peer lookup -> signature/recipient/expiry verification -> durable replay reservation -> idempotent processor -> completion; email From is ignored.
 - [x] Trust, replay and authenticated-handler tests pass Go 1.27.5 CI run #49, including pending-peer denial, explicit fingerprint approval, revocation, duplicate delivery, processor failure retry and restart recovery.
+- [x] Local CLI pairing controls pass Go 1.27.5 CI run #54: identity init/show, peer import/approve/list/revoke, and public bundle duplicate/unknown JSON rejection.
 - [ ] Disk-full and injected filesystem failure tests, and cross-process locking. Current stores assume one agent process per state directory.
 - [ ] Durable business inbox/side-effect transaction and concrete idempotent processors before enabling the runner from CLI.
-- [ ] CLI pairing and peer-management workflow; the trust APIs exist but the CLI does not yet configure them.
+- [x] Local CLI identity init/show and peer import/approve/list/revoke commands; imported peers stay pending until an independently verified fingerprint is supplied. Public-bundle import rejects symlinks, duplicate JSON properties, unknown fields and oversized files.
+- [ ] Two-device pairing ceremony tests and cross-language JCS/HPKE fixtures; the out-of-band fingerprint comparison remains an operator step.
 - [ ] Two-account end-to-end mailbox delivery and provider OAuth interoperability (Gmail, Microsoft 365/Outlook.com, generic IMAP/SMTP).
 - [ ] Cross-language JCS/HPKE fixtures and RFC 9180 vectors; independent cryptographic review.
+
+### Local identity and pairing commands
+
+The CLI provides local key and peer administration only; it does not start the mailbox receiver or execute inbound messages:
+
+\`mido-agent identity init --state-dir /var/lib/mido-agent\` creates or loads the local device identity and prints only its public bundle.
+
+\`mido-agent identity show --state-dir /var/lib/mido-agent\` prints the existing public bundle; private keys remain in the protected identity file.
+
+\`mido-agent peer import --state-dir /var/lib/mido-agent --bundle peer-public.json\` imports a public bundle as pending and prints its short authentication fingerprint. Compare that value over an independent authenticated channel before approval.
+
+\`mido-agent peer approve --state-dir /var/lib/mido-agent --device-id DEVICE_ID --fingerprint FINGERPRINT\` approves only on an exact fingerprint match. \`peer list\` and \`peer revoke\` inspect and revoke local trust records. No mail can approve or revoke a peer.
 
 ## 3. Proposed repository layout
 
@@ -117,7 +131,8 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 - [x] Implement local device identity generation/persistence and signed encrypted envelope prototype.
 - [x] Implement pending/trusted/revoked peer records and durable sender/message-ID replay cache prototypes.
 - [x] Trust/replay code and restart/processor-retry tests pass Go 1.27.5 CI run #49.
-- [ ] Pairing approval UX/out-of-band fingerprint workflow and cross-language test vectors.
+- [x] Local CLI peer import/approval/list/revocation commands with manually verified out-of-band fingerprint entry.
+- [ ] Two-device pairing ceremony tests and cross-language JCS/HPKE test vectors.
 - [x] Authenticated handler library enforces verify -> trust -> recipient/expiry -> replay reservation -> processor -> completion.
 - [ ] Wire a durable idempotent business inbox and the handler/runner into CLI with crash/failure injection.
 
