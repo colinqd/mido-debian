@@ -2,19 +2,28 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gowebpki/jcs"
 
 	"github.com/colinqd/mido-debian/internal/config"
 	"github.com/colinqd/mido-debian/internal/identity"
+	"github.com/colinqd/mido-debian/internal/mailbox/cursorstore"
+	"github.com/colinqd/mido-debian/internal/mailbox/ercphandler"
+	mailimap "github.com/colinqd/mido-debian/internal/mailbox/imap"
+	mailrunner "github.com/colinqd/mido-debian/internal/mailbox/runner"
+	"github.com/colinqd/mido-debian/internal/mailbox/secretfile"
+	"github.com/colinqd/mido-debian/internal/replay"
 	"github.com/colinqd/mido-debian/internal/service"
 	sessioncoord "github.com/colinqd/mido-debian/internal/session"
 	"github.com/colinqd/mido-debian/internal/trust"
@@ -58,6 +67,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return runPeer(args[1:], stdout, stderr)
 		case "session":
 			return runSession(args[1:], stdout, stderr)
+		case "mail":
+			return runMail(args[1:], stdout, stderr)
 		case "help", "-h", "--help":
 			printUsage(stdout)
 			return 0
@@ -439,4 +450,104 @@ func writeJSONResult(stdout, stderr io.Writer, value any, operation string) int 
 		return 1
 	}
 	return 0
+}
+
+
+func runMail(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "receive" {
+		fmt.Fprintln(stderr, "mail requires the receive subcommand")
+		return 2
+	}
+	flags := flag.NewFlagSet("mido-agent mail receive", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	configPath := flags.String("config", "config.json", "path to validated non-secret configuration")
+	if err := flags.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "mail receive does not accept positional arguments")
+		return 2
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := runMailboxReceiver(ctx, *configPath); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintln(stderr, "mail receiver stopped:", err)
+		return 1
+	}
+	_ = stdout
+	return 0
+}
+
+func runMailboxReceiver(ctx context.Context, configPath string) error {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return err
+	}
+	credentialPath := os.Getenv("MIDO_MAILBOX_SECRET_FILE")
+	secrets, err := secretfile.New(credentialPath)
+	if err != nil {
+		return err
+	}
+	localIdentity, err := identity.Load(cfg.Runtime.StateDir)
+	if err != nil {
+		return fmt.Errorf("load local device identity: %w", err)
+	}
+	peers, err := trust.New(cfg.Runtime.StateDir)
+	if err != nil {
+		return fmt.Errorf("open trust store: %w", err)
+	}
+	replayStore, err := replay.New(cfg.Runtime.StateDir)
+	if err != nil {
+		return fmt.Errorf("open replay store: %w", err)
+	}
+	sessionStore, err := sessioncoord.NewStore(cfg.Runtime.StateDir)
+	if err != nil {
+		return fmt.Errorf("open session store: %w", err)
+	}
+	targets := make([]service.Target, 0, len(cfg.Security.ServiceTargets))
+	for _, target := range cfg.Security.ServiceTargets {
+		targets = append(targets, service.Target{ID: target.ID, Host: target.Host, Port: uint16(target.Port)})
+	}
+	registry, err := service.NewRegistry(targets)
+	if err != nil {
+		return fmt.Errorf("load local service registry: %w", err)
+	}
+	coordinator, err := sessioncoord.NewCoordinator(sessionStore, registry.IDs())
+	if err != nil {
+		return err
+	}
+	processor, err := sessioncoord.NewCoordinatorProcessor(coordinator)
+	if err != nil {
+		return err
+	}
+	handler := &ercphandler.Handler{
+		Local:     localIdentity,
+		Peers:     peers,
+		Replay:    replayStore,
+		Processor: processor,
+	}
+	receiver, err := mailimap.New(mailimap.Config{
+		Endpoint:       cfg.Mailbox.IMAP,
+		Username:       cfg.Mailbox.Address,
+		AuthMode:       cfg.Mailbox.Auth,
+		MaxMessageSize: cfg.Runtime.MaxMessageSize,
+		PollInterval:   time.Duration(cfg.Runtime.PollMinSeconds) * time.Second,
+	}, mailimap.SecretFunc(secrets.Secret))
+	if err != nil {
+		return fmt.Errorf("initialize IMAP receiver: %w", err)
+	}
+	defer receiver.Close()
+	checkpoint, err := cursorstore.New(cfg.Runtime.StateDir)
+	if err != nil {
+		return fmt.Errorf("open IMAP cursor store: %w", err)
+	}
+	r := mailrunner.Runner{
+		Receiver: receiver,
+		Store:    checkpoint,
+		Handler:  handler,
+		RetryMin: time.Duration(cfg.Runtime.PollMinSeconds) * time.Second,
+		RetryMax: time.Duration(cfg.Runtime.PollMaxSeconds) * time.Second,
+	}
+	return r.Run(ctx)
 }
