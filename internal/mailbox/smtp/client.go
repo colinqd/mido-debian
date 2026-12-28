@@ -115,6 +115,7 @@ func (c *Client) Send(ctx context.Context, message mailbox.OutboundMessage) erro
 	}
 	defer client.Close()
 
+	tlsVerified := c.config.Endpoint.TLSMode == "implicit"
 	if c.config.Endpoint.TLSMode == "starttls" {
 		if ok, _ := client.Extension("STARTTLS"); !ok {
 			return ErrSTARTTLSUnavailable
@@ -122,6 +123,7 @@ func (c *Client) Send(ctx context.Context, message mailbox.OutboundMessage) erro
 		if err := client.StartTLS(c.tlsConfig()); err != nil {
 			return fmt.Errorf("establish SMTP STARTTLS: %w", err)
 		}
+		tlsVerified = true
 	}
 
 	var smtpAuth netsmtp.Auth
@@ -135,7 +137,10 @@ func (c *Client) Send(ctx context.Context, message mailbox.OutboundMessage) erro
 	case "app_password":
 		smtpAuth = netsmtp.PlainAuth("", c.config.Username, secret, c.config.Endpoint.Host)
 	}
-	if err := client.Auth(smtpAuth); err != nil {
+	if !tlsVerified {
+		return errors.New("SMTP authentication requires a verified TLS connection")
+	}
+	if err := client.Auth(verifiedTLSAuth{delegate: smtpAuth}); err != nil {
 		// Do not propagate a provider's AUTH diagnostic: a hostile endpoint
 		// could echo credential material in its response text.
 		return errors.New("SMTP authentication failed")
@@ -163,6 +168,26 @@ func (c *Client) Send(ctx context.Context, message mailbox.OutboundMessage) erro
 	// must not turn an accepted message into a retryable delivery error.
 	_ = client.Quit()
 	return nil
+}
+
+// verifiedTLSAuth supplies the TLS fact to net/smtp.Auth after this package
+// has completed certificate-verified implicit TLS or STARTTLS. net/smtp does
+// not infer this state from a net.Conn that was wrapped before NewClient.
+type verifiedTLSAuth struct {
+	delegate netsmtp.Auth
+}
+
+func (a verifiedTLSAuth) Start(server *netsmtp.ServerInfo) (string, []byte, error) {
+	if server == nil {
+		return "", nil, errors.New("SMTP server information is unavailable")
+	}
+	verified := *server
+	verified.TLS = true
+	return a.delegate.Start(&verified)
+}
+
+func (a verifiedTLSAuth) Next(challenge []byte, more bool) ([]byte, error) {
+	return a.delegate.Next(challenge, more)
 }
 
 func (c *Client) buildMessage(message mailbox.OutboundMessage) ([]byte, string, error) {
