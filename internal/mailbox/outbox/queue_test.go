@@ -134,7 +134,6 @@ func TestQueueRejectsUnsafeOutboxAndInvalidMessage(t *testing.T) {
 	}
 }
 
-
 func TestQueuePrunesOnlyOldSentRecords(t *testing.T) {
 	now := time.Unix(1_800_000_200, 0)
 	queue, err := New(t.TempDir())
