@@ -480,7 +480,7 @@ func runMail(args []string, stdout, stderr io.Writer) int {
 	if args[0] == "receive" {
 		runErr = runMailboxReceiver(ctx, *configPath)
 	} else {
-		runErr = runMailboxSender(ctx, *configPath)
+		runErr = runMailboxSender(ctx, *configPath, stderr)
 	}
 	if runErr != nil && !errors.Is(runErr, context.Canceled) {
 		fmt.Fprintln(stderr, "mail worker stopped:", runErr)
@@ -564,7 +564,7 @@ func runMailboxReceiver(ctx context.Context, configPath string) error {
 }
 
 
-func runMailboxSender(ctx context.Context, configPath string) error {
+func runMailboxSender(ctx context.Context, configPath string, stderr io.Writer) error {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return err
@@ -593,7 +593,7 @@ func runMailboxSender(ctx context.Context, configPath string) error {
 		Sender:   sender,
 		Interval: time.Duration(cfg.Runtime.PollMinSeconds) * time.Second,
 		OnError: func(err error) {
-			fmt.Fprintln(os.Stderr, "SMTP outbox delivery will retry:", err)
+			fmt.Fprintln(stderr, "SMTP outbox delivery will retry:", err)
 		},
 	}
 	return worker.Run(ctx)
