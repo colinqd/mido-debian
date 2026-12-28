@@ -28,12 +28,12 @@ var ErrInvalidTransition = errors.New("invalid session state transition")
 
 var transitions = map[State]map[State]struct{}{
 	Discovered:     set(Requested, Expired, Rejected, Failed),
-	Requested:      set(Authorized, Rejected, Expired, Failed),
-	Authorized:     set(OfferSent, Expired, Failed),
-	OfferSent:      set(AnswerReceived, Expired, Failed),
-	AnswerReceived: set(ICEChecking, Expired, Failed),
-	ICEChecking:    set(P2PConnected, RelayPending, Expired, Failed),
-	RelayPending:   set(Active, Expired, Failed),
+	Requested:      set(Authorized, Closing, Rejected, Expired, Failed),
+	Authorized:     set(OfferSent, Closing, Expired, Failed),
+	OfferSent:      set(AnswerReceived, Closing, Expired, Failed),
+	AnswerReceived: set(ICEChecking, Closing, Expired, Failed),
+	ICEChecking:    set(P2PConnected, RelayPending, Closing, Expired, Failed),
+	RelayPending:   set(Active, Closing, Expired, Failed),
 	P2PConnected:   set(Active, Closing, Failed),
 	Active:         set(Closing, Failed),
 	Closing:        set(Closed, Failed),
