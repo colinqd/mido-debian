@@ -1,6 +1,6 @@
 # ERCP v1 implementation plan
 
-Status: M0/M1 and M2 pass Go 1.27.5 CI. M3 durable session coordination and local session administration pass run #79. Local CLI pairing passed run #58; authenticated runner/replay/checkpoint integration tests passed run #60. The production CLI mailbox daemon, durable business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no phone/runtime deployment performed.
+Status: M0/M1 and M2 pass Go 1.27.5 CI. M3 durable session coordination and local session administration pass run #79. Local CLI pairing passed run #58; authenticated runner/replay/checkpoint integration tests passed run #60. The receive-only CLI mailbox daemon and durable SMTP outbox worker are implemented. Automatic response generation, durable business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no phone/runtime deployment performed. No real mailbox credentials used and no phone/runtime deployment performed.
 Branch: design/signaling-ddns-network-architecture
 Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
 
@@ -22,7 +22,7 @@ The first increment does not attempt P2P networking, arbitrary service forwardin
 - [x] XOAUTH2 SASL adapter and SMTP submission adapter: implicit TLS / STARTTLS, TLS-only XOAUTH2 and bounded ERCP MIME.
 - [x] IMAP receiver adapter: TLS / STARTTLS, UIDVALIDITY + UID cursor, read-only bounded fetch, IDLE with polling fallback.
 - [x] Local TLS IMAP and SMTP protocol integration tests pass on Go 1.27.5 CI.
-- [x] Private atomic UID cursor checkpoint and at-least-once receiver runner library; not yet enabled by CLI.
+- [x] Private atomic UID cursor checkpoint and at-least-once receiver runner library, wired to the receive-only CLI daemon.
 - [x] Device identity prototype: Ed25519 signing key + X25519 HPKE recipient key, DeviceID/key fingerprints, private local persistence.
 - [x] ERCP envelope prototype: RFC 9180 HPKE Base profile, Ed25519 signature, RFC 8785 JCS canonicalization, expiry/type/size checks.
 - [x] Explicit peer trust store: pending import, independent fingerprint approval, trusted lookup and revocation.
@@ -32,7 +32,7 @@ The first increment does not attempt P2P networking, arbitrary service forwardin
 - [x] Local CLI pairing controls pass Go 1.27.5 CI run #54: identity init/show, peer import/approve/list/revoke, and public bundle duplicate/unknown JSON rejection.
 - [x] Reciprocal two-device CLI pairing ceremony test passes Go 1.27.5 CI run #58.
 - [ ] Disk-full and injected filesystem failure tests, and cross-process locking. Current stores assume one agent process per state directory.
-- [ ] Durable business inbox/side-effect transaction and concrete idempotent processors before enabling the runner from CLI.
+- [ ] Durable business inbox/side-effect transaction and concrete idempotent processors. The CLI receiver currently persists coordination state only and has no outbound side effects.
 - [x] Local CLI identity init/show and peer import/approve/list/revoke commands; imported peers stay pending until an independently verified fingerprint is supplied. Public-bundle import rejects symlinks, duplicate JSON properties, unknown fields and oversized files.
 - [x] Reciprocal two-device pairing ceremony test: both peers import pending, approve the peer fingerprint, reload their stores and only then expose the counterpart as trusted (CI run #58).
 - [x] Authenticated runner integration tests: repeated mail delivery dispatches a message once; processor failure leaves the UID cursor unchanged; restart reloads the same identity/trust/replay state and safely resumes a pending reservation (CI run #60).
@@ -42,7 +42,7 @@ The first increment does not attempt P2P networking, arbitrary service forwardin
 
 ### Local identity and pairing commands
 
-The CLI provides local key and peer administration only; it does not start the mailbox receiver or execute inbound messages:
+The CLI provides local key and peer administration, plus an opt-in receive-only mailbox command. It does not execute remote shell commands or open service forwarding:
 
 \`mido-agent identity init --state-dir /var/lib/mido-agent\` creates or loads the local device identity and prints only its public bundle.
 
@@ -61,10 +61,11 @@ The CLI provides local key and peer administration only; it does not start the m
 - [x] Session request idempotency, offer/answer sequencing, close transitions, remote status as advisory only, and tests for wrong peer, unapproved service, duplicate properties and SDP credential non-persistence.
 - [x] Local CLI session list/approve/reject/close commands; approval requires a configured loopback target mapping and cannot grant services outside the request or local mapping.
 - [x] Service target registry and strict config validation: literal loopback IP only (no hostnames, LAN/public/wildcard targets), valid TCP port, unique symbolic ID; empty target map is fail-closed by default.
-- [ ] Add durable outbound SMTP queue, presence/offer/answer response generation and end-to-end session lifecycle orchestration; keep remote action execution disabled.
+- [ ] Durable SMTP outbox with idempotent enqueue by ERCP message ID, strict message bounds, atomic 0600 persistence, lease/restart recovery, retry backoff and a sender worker. Delivery is at-least-once: a crash after SMTP acceptance but before the sent marker can produce a duplicate; inbound ERCP replay protection deduplicates message IDs.
+- [ ] Generate and enqueue signed/encrypted presence, session-request, offer/answer and status responses; add a peer DeviceID-to-mailbox-address mapping before automatic delivery. Remote action execution remains disabled.
 - [ ] Cross-language signaling vectors, crash/disk failure injection, two-process locking policy and WebRTC P2P integration.
 
-M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). The service-target registry and config integration pass Go 1.27.5 CI run #108; only literal loopback IP targets and explicit TCP ports are accepted. The CoordinatorProcessor adapter and its cancellation/persistence tests pass Go 1.27.5 CI run #116. The read-only IMAP receive command and protected credential-file source pass Go 1.27.5 CI run #124; credential file opens verify inode identity to reject path swaps (run #126). Runtime state directories are required to be absolute; this validation and regression test pass run #130. This is a development-host library/CLI milestone only: no mailbox daemon, WebRTC transport, service forwarding, or handset deployment is enabled.
+M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). The service-target registry and config integration pass Go 1.27.5 CI run #108; only literal loopback IP targets and explicit TCP ports are accepted. The CoordinatorProcessor adapter and its cancellation/persistence tests pass Go 1.27.5 CI run #116. The read-only IMAP receive command and protected credential-file source pass Go 1.27.5 CI run #124; credential file opens verify inode identity to reject path swaps (run #126). Runtime state directories are required to be absolute; this validation and regression test pass run #130. The SMTP outbox, restart-safe lease queue and worker are implemented on the development branch; their CI result is pending confirmation. The worker has no production message producer yet, so it remains idle until a local orchestration layer enqueues authenticated ERCP envelopes. No real mailbox credentials or handset deployment have been used.
 
 ## 3. Proposed repository layout
 
