@@ -2,7 +2,6 @@ package auth
 
 import (
 	"errors"
-	"fmt"
 	"net/smtp"
 	"strings"
 )
@@ -60,8 +59,12 @@ func (a smtpXOAUTH2) Start(server *smtp.ServerInfo) (string, []byte, error) {
 
 func (smtpXOAUTH2) Next(_ []byte, more bool) ([]byte, error) {
 	if !more {
-		return nil, fmt.Errorf("unexpected XOAUTH2 continuation state")
+		// net/smtp calls Next once more after the final 235 response with
+		// more=false. Returning nil,nil is the successful end of SASL auth.
+		return nil, nil
 	}
+	// A 334 challenge after a rejected XOAUTH2 response requires an empty
+	// response to terminate the mechanism without echoing credentials.
 	return []byte{}, nil
 }
 

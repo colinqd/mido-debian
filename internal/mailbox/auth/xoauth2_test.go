@@ -84,3 +84,26 @@ func TestRejectsControlCharactersInCredentials(t *testing.T) {
 		t.Fatal("expected control characters to be rejected")
 	}
 }
+
+func TestSMTPXOAUTH2NextHandlesFinalSuccess(t *testing.T) {
+	client, err := NewXOAUTH2("device@example.invalid", "test-access-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := client.SMTP().Next(nil, false)
+	if err != nil {
+		t.Fatalf("final SMTP success should not be an error: %v", err)
+	}
+	if response != nil {
+		t.Fatalf("final SMTP success response = %v, want nil", response)
+	}
+
+	response, err = client.SMTP().Next([]byte("server-error"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response) != 0 {
+		t.Fatalf("XOAUTH2 challenge response must be empty, got %d bytes", len(response))
+	}
+}
