@@ -97,8 +97,11 @@ func TestQueuePersistsAndRecoversExpiredLease(t *testing.T) {
 		t.Fatalf("recovered item not claimable: ok=%v err=%v", ok, err)
 	}
 	info, err := os.Stat(filepath.Join(dir, fileName))
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("outbox mode = %v, err=%v", info.Mode().Perm(), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("outbox mode = %v", info.Mode().Perm())
 	}
 }
 
