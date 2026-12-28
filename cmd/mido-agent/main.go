@@ -308,7 +308,10 @@ func printUsage(output io.Writer) {
 		"  peer import --state-dir ABSOLUTE_PATH --bundle PUBLIC_BUNDLE.json\n"+
 		"  peer approve --state-dir ABSOLUTE_PATH --device-id ID --fingerprint CODE\n"+
 		"  peer list --state-dir ABSOLUTE_PATH\n"+
-		"  peer revoke --state-dir ABSOLUTE_PATH --device-id ID\n\n"+
+		"  peer revoke --state-dir ABSOLUTE_PATH --device-id ID\n"+
+		"  session list --state-dir ABSOLUTE_PATH\n"+
+		"  session approve --state-dir ABSOLUTE_PATH --config config.json --session-id ID --services ID[,ID]\n"+
+		"  session reject|close --state-dir ABSOLUTE_PATH --session-id ID [--reason TEXT]\n\n"+
 		"Identity commands never export private keys. Peer import creates a pending record;\n"+
 		"approval requires an independently verified fingerprint. Mail does not approve peers.")
 }
