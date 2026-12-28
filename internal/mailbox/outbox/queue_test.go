@@ -3,6 +3,7 @@ package outbox
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,12 +18,12 @@ func testID(value byte) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-func testMessage() mailbox.OutboundMessage {
+func testMessage(id string) mailbox.OutboundMessage {
 	return mailbox.OutboundMessage{
 		To: "peer@example.invalid",
 		ContentType: "application/vnd.mido.ercp+json",
 		Subject: "mido-ercp-v1",
-		Body: []byte(`{"protocol":"mido-ercp","version":1,"ciphertext":"test-only"}`),
+		Body: []byte(fmt.Sprintf(`{"protocol":"mido-ercp","version":1,"message_id":%q,"ciphertext":"test-only"}`, id)),
 	}
 }
 
@@ -33,7 +34,8 @@ func TestQueueEnqueueClaimRetryAndSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Unix(1_800_000_000, 0)
-	id, message := testID(1), testMessage()
+	id := testID(1)
+	message := testMessage(id)
 	if err := queue.Enqueue(id, message, now); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +81,7 @@ func TestQueuePersistsAndRecoversExpiredLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := testID(2)
-	if err := queue.Enqueue(id, testMessage(), now); err != nil {
+	if err := queue.Enqueue(id, testMessage(id), now); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, err := queue.ClaimNext(now); err != nil || !ok {
@@ -111,7 +113,7 @@ func TestQueueRejectsUnsafeOutboxAndInvalidMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := testMessage()
+	bad := testMessage(testID(3))
 	bad.To = "attacker@example.invalid
 Bcc: victim@example.invalid"
 	if err := queue.Enqueue(testID(3), bad, time.Now()); err == nil {
