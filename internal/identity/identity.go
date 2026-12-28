@@ -4,9 +4,9 @@ package identity
 import (
 	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/hpke"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"

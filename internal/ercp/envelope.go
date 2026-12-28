@@ -4,8 +4,8 @@ package ercp
 import (
 	"crypto/ecdh"
 	"crypto/hpke"
-	"crypto/rand"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -22,7 +22,7 @@ import (
 const (
 	Protocol          = "mido-ercp"
 	Version           = 1
-	Suite              = "HPKE-v1-0x0020-0x0001-0x0001"
+	Suite             = "HPKE-v1-0x0020-0x0001-0x0001"
 	MaxEnvelopeSize   = 1 << 20
 	MaxPayloadSize    = 256 << 10
 	MaxClockSkew      = 5 * time.Minute
