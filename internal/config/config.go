@@ -178,7 +178,6 @@ func validHostname(host string) bool {
 	return true
 }
 
-
 func validServiceID(value string) bool {
 	if value == "" || len(value) > 64 {
 		return false
