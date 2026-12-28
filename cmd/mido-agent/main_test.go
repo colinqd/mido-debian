@@ -393,7 +393,6 @@ func TestMailCommandValidatesSubcommandAndConfigBeforeConnecting(t *testing.T) {
 	}
 }
 
-
 func TestMailAnnounceRequiresConfiguredPeerMailbox(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	configPath := writeTestConfig(t)
@@ -404,7 +403,6 @@ func TestMailAnnounceRequiresConfiguredPeerMailbox(t *testing.T) {
 		t.Fatalf("unexpected announce error: %s", stderr.String())
 	}
 }
-
 
 func writeTestConfig(t *testing.T) string {
 	t.Helper()
