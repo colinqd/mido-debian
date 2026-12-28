@@ -26,11 +26,11 @@ func (f HandlerFunc) Handle(ctx context.Context, message mailbox.InboundMessage)
 }
 
 type Runner struct {
-	Receiver  mailbox.Receiver
-	Store     CheckpointStore
-	Handler   Handler
-	RetryMin  time.Duration
-	RetryMax  time.Duration
+	Receiver mailbox.Receiver
+	Store    CheckpointStore
+	Handler  Handler
+	RetryMin time.Duration
+	RetryMax time.Duration
 }
 
 func (r *Runner) Run(ctx context.Context) error {
