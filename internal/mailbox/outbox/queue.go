@@ -230,9 +230,22 @@ func (q *Queue) load() error {
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > maxBytes {
 		return errors.New("outbox file is missing, unsafe, or exceeds size limit")
 	}
-	data, err := os.ReadFile(q.path)
+	file, err := os.Open(q.path)
 	if err != nil {
-		return fmt.Errorf("read outbox: %w", err)
+		return fmt.Errorf("open outbox: %w", err)
+	}
+	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || openedInfo.Mode().Perm()&0077 != 0 || !os.SameFile(info, openedInfo) {
+		return errors.New("outbox file changed during open or is not private")
+	}
+	currentInfo, err := os.Lstat(q.path)
+	if err != nil || currentInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(openedInfo, currentInfo) {
+		return errors.New("outbox path changed during open")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil || len(data) > maxBytes {
+		return errors.New("outbox could not be read within size limit")
 	}
 	canonical, err := jcs.Transform(data)
 	if err != nil {
