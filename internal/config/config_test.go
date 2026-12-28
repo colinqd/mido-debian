@@ -100,7 +100,6 @@ func TestAllowsSTARTTLSMode(t *testing.T) {
 	}
 }
 
-
 func TestAcceptsExplicitLoopbackServiceTarget(t *testing.T) {
 	body := strings.Replace(validConfig,
 		`"allowed_services": ["ssh-admin", "http-health"]`,
@@ -116,7 +115,7 @@ func TestAcceptsExplicitLoopbackServiceTarget(t *testing.T) {
 
 func TestRejectsUnsafeServiceTargetMappings(t *testing.T) {
 	tests := []struct {
-		name string
+		name   string
 		target string
 	}{
 		{name: "LAN address", target: `{"id":"ssh-admin","host":"192.168.1.20","port":22}`},
