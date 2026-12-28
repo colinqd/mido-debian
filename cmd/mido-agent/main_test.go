@@ -277,6 +277,17 @@ func TestTwoDevicePairingCeremony(t *testing.T) {
 	approve(stateA, bundleB.DeviceID, pendingBOnA.Fingerprint)
 	approve(stateB, bundleA.DeviceID, pendingAOnB.Fingerprint)
 
+	// Each CLI invocation opens its own store instance. Reload both stores to
+	// observe the durable state written by the approval commands.
+	storeA, err = trust.New(stateA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storeB, err = trust.New(stateB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	gotB, err := storeA.GetTrusted(bundleB.DeviceID)
 	if err != nil || gotB != bundleB {
 		t.Fatalf("device A did not trust B after approval: err=%v", err)
