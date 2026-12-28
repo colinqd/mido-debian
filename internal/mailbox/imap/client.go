@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -58,6 +59,7 @@ type Config struct {
 	BatchSize      int
 	PollInterval   time.Duration
 	DialTimeout    time.Duration
+	RootCAs        *x509.CertPool
 }
 
 type Client struct {
@@ -349,7 +351,7 @@ func (c *Client) ensureConnected(ctx context.Context) error {
 	}
 	_ = conn.SetDeadline(deadline)
 
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: c.cfg.Endpoint.Host}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: c.cfg.Endpoint.Host, RootCAs: c.cfg.RootCAs}
 	opts := &imapclient.Options{
 		TLSConfig: tlsConfig,
 		UnilateralDataHandler: &imapclient.UnilateralDataHandler{

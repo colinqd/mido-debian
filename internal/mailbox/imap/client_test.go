@@ -1,15 +1,30 @@
 package imap
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
+	imapv2 "github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapserver"
+	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
+
 	"github.com/colinqd/mido-debian/internal/config"
+	"github.com/colinqd/mido-debian/internal/mailbox"
 )
 
 func testConfig() Config {
@@ -139,5 +154,114 @@ func TestBeginOperationPreventsOverlap(t *testing.T) {
 		t.Fatal(err)
 	} else {
 		finish()
+	}
+}
+
+
+func startInMemoryIMAPServer(t *testing.T) (int, *x509.CertPool, *imapmemserver.User) {
+	t.Helper()
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil { t.Fatal(err) }
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+	if err != nil { t.Fatal(err) }
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: serial,
+		Subject: pkix.Name{CommonName: "localhost"},
+		NotBefore: now.Add(-time.Minute),
+		NotAfter: now.Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames: []string{"localhost"},
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	if err != nil { t.Fatal(err) }
+	keyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	if err != nil { t.Fatal(err) }
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	certificate, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil { t.Fatal(err) }
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(certPEM) { t.Fatal("failed to add test certificate to root pool") }
+
+	backend := imapmemserver.New()
+	user := imapmemserver.NewUser("device@example.invalid", "local-test-password")
+	if err := user.Create("INBOX", nil); err != nil { t.Fatal(err) }
+	backend.AddUser(user)
+	server := imapserver.New(&imapserver.Options{
+		NewSession: func(_ *imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
+			return backend.NewSession(), nil, nil
+		},
+		Caps: imapv2.CapSet{imapv2.CapIMAP4rev1: {}, imapv2.CapIMAP4rev2: {}},
+	})
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		Certificates: []tls.Certificate{certificate},
+	})
+	if err != nil { t.Fatal(err) }
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	return listener.Addr().(*net.TCPAddr).Port, roots, user
+}
+
+func appendTestERCPMessage(t *testing.T, user *imapmemserver.User, messageID string) {
+	t.Helper()
+	body := fmt.Sprintf("{\"protocol\":\"mido-ercp\",\"version\":1,\"message_id\":%q}", messageID)
+	raw := fmt.Sprintf(
+		"From: peer@example.invalid\r\nTo: device@example.invalid\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: application/vnd.mido.ercp+json; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n%s\r\n",
+		time.Now().UTC().Format(time.RFC1123Z),
+		base64.StdEncoding.EncodeToString([]byte(body)),
+	)
+	if _, err := user.Append("INBOX", bytes.NewReader([]byte(raw)), nil); err != nil { t.Fatal(err) }
+}
+
+func newIntegrationClient(t *testing.T, port int, roots *x509.CertPool) *Client {
+	t.Helper()
+	cfg := testConfig()
+	cfg.Endpoint = config.ServerEndpoint{Host: "localhost", Port: port, TLSMode: "implicit"}
+	cfg.RootCAs = roots
+	cfg.AuthMode = "app_password"
+	client, err := New(cfg, SecretFunc(func(context.Context) (string, error) {
+		return "local-test-password", nil
+	}))
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
+func TestIMAPIntegrationFetchCursorAndUIDValidityReset(t *testing.T) {
+	port, roots, user := startInMemoryIMAPServer(t)
+	appendTestERCPMessage(t, user, "first")
+	client := newIntegrationClient(t, port, roots)
+
+	messages, cursor, err := client.Fetch(context.Background(), mailbox.Cursor{})
+	if err != nil { t.Fatal(err) }
+	if len(messages) != 1 { t.Fatalf("first fetch returned %d messages, want 1", len(messages)) }
+	if messages[0].From != "peer@example.invalid" || !strings.Contains(string(messages[0].Body), "\"message_id\":\"first\"") {
+		t.Fatalf("unexpected first message: %+v", messages[0])
+	}
+	if cursor.UIDValidity == 0 || cursor.UID != 1 { t.Fatalf("unexpected cursor after first fetch: %+v", cursor) }
+
+	repeated, sameCursor, err := client.Fetch(context.Background(), cursor)
+	if err != nil { t.Fatal(err) }
+	if len(repeated) != 0 || sameCursor.UIDValidity != cursor.UIDValidity || sameCursor.UID != cursor.UID {
+		t.Fatalf("cursor replay returned messages or changed cursor: messages=%d cursor=%+v", len(repeated), sameCursor)
+	}
+	if err := client.Close(); err != nil { t.Fatal(err) }
+
+	// Recreate the same mailbox. IMAP requires a new UIDVALIDITY value.
+	if err := user.Delete("INBOX"); err != nil { t.Fatal(err) }
+	if err := user.Create("INBOX", nil); err != nil { t.Fatal(err) }
+	appendTestERCPMessage(t, user, "after-reset")
+	resetClient := newIntegrationClient(t, port, roots)
+	afterReset, resetCursor, err := resetClient.Fetch(context.Background(), cursor)
+	if err != nil { t.Fatal(err) }
+	if len(afterReset) != 1 || !strings.Contains(string(afterReset[0].Body), "\"message_id\":\"after-reset\"") {
+		t.Fatalf("UIDVALIDITY reset fetch returned %d unexpected messages", len(afterReset))
+	}
+	if resetCursor.UIDValidity == cursor.UIDValidity || resetCursor.UID != 1 {
+		t.Fatalf("UIDVALIDITY reset was not recognized: old=%+v new=%+v", cursor, resetCursor)
 	}
 }
