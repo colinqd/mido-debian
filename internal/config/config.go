@@ -24,11 +24,11 @@ type DeviceConfig struct {
 }
 
 type MailboxConfig struct {
-	Address string         `json:"address"`
-	Auth    string         `json:"auth"`
-	IMAP    ServerEndpoint `json:"imap"`
-	SMTP         ServerEndpoint `json:"smtp"`
-	PeerMailboxes []PeerMailbox   `json:"peer_mailboxes"`
+	Address       string         `json:"address"`
+	Auth          string         `json:"auth"`
+	IMAP          ServerEndpoint `json:"imap"`
+	SMTP          ServerEndpoint `json:"smtp"`
+	PeerMailboxes []PeerMailbox  `json:"peer_mailboxes"`
 }
 
 type ServerEndpoint struct {
