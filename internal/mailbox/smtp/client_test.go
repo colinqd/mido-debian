@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"mime"
@@ -174,7 +175,7 @@ func TestValidSMTPHostRejectsHeaderInjection(t *testing.T) {
 	}
 }
 
-func startLocalSMTPServer(t *testing.T) (int, *x509.CertPool, <-chan []byte) {
+func startLocalSMTPServer(t *testing.T) (int, *x509.CertPool, <-chan []byte, <-chan string) {
 	t.Helper()
 
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -227,6 +228,7 @@ func startLocalSMTPServer(t *testing.T) (int, *x509.CertPool, <-chan []byte) {
 	})
 
 	received := make(chan []byte, 1)
+	authDiagnostic := make(chan string, 1)
 	go func() {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -261,13 +263,25 @@ func startLocalSMTPServer(t *testing.T) (int, *x509.CertPool, <-chan []byte) {
 					return
 				}
 			case "AUTH":
-				if len(fields) != 3 || strings.ToUpper(fields[1]) != "XOAUTH2" {
+				if len(fields) != 3 {
+					authDiagnostic <- fmt.Sprintf("AUTH command field count was %d", len(fields))
+					_ = respond("535 5.7.8 invalid authentication\r\n")
+					return
+				}
+				if strings.ToUpper(fields[1]) != "XOAUTH2" {
+					authDiagnostic <- "AUTH mechanism did not match XOAUTH2"
 					_ = respond("535 5.7.8 invalid authentication\r\n")
 					return
 				}
 				value, err := base64.StdEncoding.DecodeString(fields[2])
+				if err != nil {
+					authDiagnostic <- "AUTH initial response was not valid base64"
+					_ = respond("535 5.7.8 invalid authentication\r\n")
+					return
+				}
 				expected := []byte("user=device@example.invalid\x01auth=Bearer local-access-token\x01\x01")
-				if err != nil || !bytes.Equal(value, expected) {
+				if !bytes.Equal(value, expected) {
+					authDiagnostic <- fmt.Sprintf("AUTH initial response mismatch: got %d bytes, expected %d", len(value), len(expected))
 					_ = respond("535 5.7.8 invalid authentication\r\n")
 					return
 				}
@@ -311,11 +325,11 @@ func startLocalSMTPServer(t *testing.T) (int, *x509.CertPool, <-chan []byte) {
 		}
 	}()
 
-	return listener.Addr().(*net.TCPAddr).Port, roots, received
+	return listener.Addr().(*net.TCPAddr).Port, roots, received, authDiagnostic
 }
 
 func TestSMTPSendIntegrationImplicitTLSAndXOAUTH2(t *testing.T) {
-	port, roots, received := startLocalSMTPServer(t)
+	port, roots, received, authDiagnostic := startLocalSMTPServer(t)
 	client, err := New(Config{
 		Endpoint: config.ServerEndpoint{
 			Host:    "localhost",
@@ -342,7 +356,12 @@ func TestSMTPSendIntegrationImplicitTLSAndXOAUTH2(t *testing.T) {
 		Body:        body,
 	})
 	if err != nil {
-		t.Fatal(err)
+		select {
+		case diagnostic := <-authDiagnostic:
+			t.Fatalf("SMTP send failed: %v (local server diagnostic: %s)", err, diagnostic)
+		default:
+			t.Fatalf("SMTP send failed: %v", err)
+		}
 	}
 
 	select {
