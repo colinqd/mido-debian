@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colinqd/mido-debian/internal/identity"
 	sessioncoord "github.com/colinqd/mido-debian/internal/session"
