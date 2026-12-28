@@ -1,6 +1,6 @@
 # ERCP v1 implementation plan
 
-Status: M0/M1 and the M2 security prototype pass Go 1.27.5 CI. Local CLI pairing passed run #58; the authenticated runner/replay/checkpoint integration tests passed run #60. The production CLI mailbox daemon, durable business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no phone/runtime deployment performed.
+Status: M0/M1 and M2 pass Go 1.27.5 CI. M3 durable session coordination and local session administration pass run #79. Local CLI pairing passed run #58; authenticated runner/replay/checkpoint integration tests passed run #60. The production CLI mailbox daemon, durable business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no phone/runtime deployment performed.
 Branch: design/signaling-ddns-network-architecture
 Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
 
@@ -57,8 +57,11 @@ The CLI provides local key and peer administration only; it does not start the m
 - [x] Durable presence and session metadata store with strict JCS JSON, atomic replacement, 0700/0600 permissions, record limits and SDP digest-only persistence.
 - [x] Authenticated coordinator accepts only verified OpenedMessage values; local authorization is the only path from REQUESTED to AUTHORIZED, and approved services must be a subset of the request and local loopback allowlist.
 - [x] Session request idempotency, offer/answer sequencing, close transitions, remote status as advisory only, and tests for wrong peer, unapproved service, duplicate properties and SDP credential non-persistence.
-- [ ] Wire coordinator to a durable local business processor and CLI session approval/rejection commands; keep remote action execution disabled.
+- [x] Local CLI session list/approve/reject/close commands; approval reads the strict local configuration allow-list and cannot grant services outside the request.
+- [ ] Wire the coordinator to a durable idempotent business processor and authenticated mailbox runner; keep remote action execution disabled.
 - [ ] Cross-language signaling vectors, crash/disk failure injection, two-process locking policy and WebRTC P2P integration.
+
+M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). This is a development-host library/CLI milestone only: no mailbox daemon, WebRTC transport, service forwarding, or handset deployment is enabled.
 
 ## 3. Proposed repository layout
 
