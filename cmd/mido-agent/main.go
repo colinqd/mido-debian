@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gowebpki/jcs"
 
 	"github.com/colinqd/mido-debian/internal/config"
 	"github.com/colinqd/mido-debian/internal/identity"
+	sessioncoord "github.com/colinqd/mido-debian/internal/session"
 	"github.com/colinqd/mido-debian/internal/trust"
 )
 
@@ -53,6 +55,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return runIdentity(args[1:], stdout, stderr)
 		case "peer":
 			return runPeer(args[1:], stdout, stderr)
+		case "session":
+			return runSession(args[1:], stdout, stderr)
 		case "help", "-h", "--help":
 			printUsage(stdout)
 			return 0
@@ -307,4 +311,120 @@ func printUsage(output io.Writer) {
 		"  peer revoke --state-dir ABSOLUTE_PATH --device-id ID\n\n"+
 		"Identity commands never export private keys. Peer import creates a pending record;\n"+
 		"approval requires an independently verified fingerprint. Mail does not approve peers.")
+}
+
+
+func runSession(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "session requires list, approve, reject, or close")
+		return 2
+	}
+	action := args[0]
+	switch action {
+	case "list", "approve", "reject", "close":
+	default:
+		fmt.Fprintf(stderr, "unknown session action %q\n", action)
+		return 2
+	}
+
+	flags := flag.NewFlagSet("mido-agent session "+action, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	stateDir := flags.String("state-dir", "", "absolute private state directory")
+	configPath := flags.String("config", "config.json", "path to validated non-secret configuration")
+	sessionID := flags.String("session-id", "", "session identifier")
+	services := flags.String("services", "", "comma-separated service IDs approved for this session")
+	reason := flags.String("reason", "", "local rejection or close reason")
+	if err := flags.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if flags.NArg() != 0 || *stateDir == "" {
+		fmt.Fprintln(stderr, "session command requires --state-dir and no positional arguments")
+		return 2
+	}
+
+	store, err := sessioncoord.NewStore(*stateDir)
+	if err != nil {
+		fmt.Fprintln(stderr, "open session store:", err)
+		return 1
+	}
+	if action == "list" {
+		if *sessionID != "" || *services != "" || *reason != "" {
+			fmt.Fprintln(stderr, "session list accepts only --state-dir")
+			return 2
+		}
+		return writeJSONResult(stdout, stderr, store.ListSessions(), "write session list")
+	}
+	if *sessionID == "" {
+		fmt.Fprintln(stderr, "session action requires --session-id")
+		return 2
+	}
+
+	var allowed []string
+	if action == "approve" {
+		if *services == "" || *reason != "" {
+			fmt.Fprintln(stderr, "session approve requires --services and does not accept --reason")
+			return 2
+		}
+		cfg, err := config.Load(*configPath)
+		if err != nil {
+			fmt.Fprintln(stderr, "load session approval configuration:", err)
+			return 2
+		}
+		allowed = cfg.Security.AllowedServices
+	} else if *services != "" {
+		fmt.Fprintln(stderr, "session reject/close do not accept --services")
+		return 2
+	}
+	coordinator, err := sessioncoord.NewCoordinator(store, allowed)
+	if err != nil {
+		fmt.Fprintln(stderr, "initialize session coordinator:", err)
+		return 1
+	}
+
+	now := time.Now().UTC()
+	switch action {
+	case "approve":
+		selected := strings.Split(*services, ",")
+		for i := range selected {
+			selected[i] = strings.TrimSpace(selected[i])
+			if selected[i] == "" {
+				fmt.Fprintln(stderr, "session services contain an empty ID")
+				return 2
+			}
+		}
+		record, err := coordinator.Authorize(*sessionID, selected, now)
+		if err != nil {
+			fmt.Fprintln(stderr, "authorize session:", err)
+			return 1
+		}
+		return writeJSONResult(stdout, stderr, record, "write session result")
+	case "reject":
+		record, err := coordinator.Reject(*sessionID, *reason, now)
+		if err != nil {
+			fmt.Fprintln(stderr, "reject session:", err)
+			return 1
+		}
+		return writeJSONResult(stdout, stderr, record, "write session result")
+	case "close":
+		record, err := coordinator.SetState(*sessionID, sessioncoord.Closing, now)
+		if err != nil {
+			fmt.Fprintln(stderr, "begin session close:", err)
+			return 1
+		}
+		record, err = coordinator.SetState(*sessionID, sessioncoord.Closed, now)
+		if err != nil {
+			fmt.Fprintln(stderr, "complete session close:", err)
+			return 1
+		}
+		return writeJSONResult(stdout, stderr, record, "write session result")
+	}
+	return 2
+}
+
+func writeJSONResult(stdout, stderr io.Writer, value any, operation string) int {
+	if err := writeJSON(stdout, value); err != nil {
+		fmt.Fprintln(stderr, operation+":", err)
+		return 1
+	}
+	return 0
 }
