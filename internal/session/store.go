@@ -193,8 +193,7 @@ func (s *Store) persistLocked() error {
 	sort.Slice(disk.Presences, func(i, j int) bool { return disk.Presences[i].PeerDeviceID < disk.Presences[j].PeerDeviceID })
 	data, err := json.Marshal(disk)
 	if err != nil || len(data) > maxStoreBytes { return errors.New("session store serialization failed or exceeds size limit") }
-	data = append(data, '
-')
+	data = append(data, '\n')
 	f, err := os.CreateTemp(s.dir, ".sessions-*")
 	if err != nil { return err }
 	tmp := f.Name()
