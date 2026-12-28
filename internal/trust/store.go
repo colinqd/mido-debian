@@ -1,8 +1,7 @@
-// Package trust stores explicitly approved peer public identities.
 package trust
 
 import (
-	"bytes"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,196 +11,183 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
-
-	"github.com/gowebpki/jcs"
 
 	"github.com/colinqd/mido-debian/internal/identity"
 )
 
 const (
-	fileName     = "peer-trust.json"
 	storeVersion = 1
-	maxStoreSize = 1 << 20
-	maxPeers     = 256
+	fileName = "trusted-peers.json"
+	maxFileBytes = 1 << 20
 )
 
+type Status string
+
 const (
-	StatusPending = "pending"
-	StatusTrusted = "trusted"
+	StatusPending Status = "pending"
+	StatusTrusted Status = "trusted"
+	StatusRevoked Status = "revoked"
 )
 
 var (
-	ErrPeerExists       = errors.New("peer already exists in trust store")
-	ErrPeerNotFound     = errors.New("peer not found in trust store")
-	ErrFingerprintCheck = errors.New("peer fingerprint confirmation does not match")
-	ErrNotPending       = errors.New("peer is not awaiting approval")
+	ErrPeerAlreadyKnown = errors.New("peer is already present in the trust store")
+	ErrPeerNotFound = errors.New("peer is not present in the trust store")
+	ErrPeerNotPending = errors.New("peer is not awaiting approval")
+	ErrFingerprint = errors.New("pairing fingerprint does not match")
+	ErrKeyChange = errors.New("peer keys changed; explicit re-pairing is required")
 )
 
-type Peer struct {
-	Bundle     identity.PublicBundle `json:"bundle"`
-	Status     string                 `json:"status"`
-	AddedAt    int64                  `json:"added_at"`
-	ApprovedAt int64                  `json:"approved_at,omitempty"`
+type PeerRecord struct {
+	Bundle identity.PublicBundle `json:"bundle"`
+	Fingerprint string `json:"fingerprint"`
+	Status Status `json:"status"`
+	AddedAt int64 `json:"added_at"`
+	ApprovedAt int64 `json:"approved_at,omitempty"`
+	RevokedAt int64 `json:"revoked_at,omitempty"`
 }
-
-type diskState struct {
-	Version int             `json:"version"`
-	Peers   map[string]Peer `json:"peers"`
+type diskStore struct {
+	Version int `json:"version"`
+	Peers []PeerRecord `json:"peers"`
 }
-
 type Store struct {
-	mu    sync.RWMutex
-	dir   string
-	path  string
-	peers map[string]Peer
+	mu sync.Mutex
+	dir string
+	path string
+	peers map[string]PeerRecord
 }
 
-// New opens the local trust store, creating a private state directory when
-// needed. Peer records are loaded but never auto-approved.
 func New(stateDir string) (*Store, error) {
 	if !filepath.IsAbs(stateDir) {
-		return nil, errors.New("trust state directory must be an absolute path")
+		return nil, errors.New("trust state directory must be absolute")
 	}
-	info, err := os.Lstat(stateDir)
-	if errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(stateDir, 0700); err != nil {
-			return nil, fmt.Errorf("create trust state directory: %w", err)
-		}
-		info, err = os.Lstat(stateDir)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("inspect trust state directory: %w", err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return nil, errors.New("trust state path must be a real directory, not a symlink")
-	}
-	if err := os.Chmod(stateDir, 0700); err != nil {
-		return nil, fmt.Errorf("secure trust state directory: %w", err)
-	}
-
-	store := &Store{
-		dir:   stateDir,
-		path:  filepath.Join(stateDir, fileName),
-		peers: make(map[string]Peer),
-	}
-	if err := store.load(); err != nil {
+	if err := os.MkdirAll(stateDir, 0700); err != nil {
 		return nil, err
 	}
-	return store, nil
+	info, err := os.Lstat(stateDir)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return nil, errors.New("trust state path must be a real directory")
+	}
+	if err := os.Chmod(stateDir, 0700); err != nil {
+		return nil, err
+	}
+	s := &Store{dir: stateDir, path: filepath.Join(stateDir, fileName), peers: make(map[string]PeerRecord)}
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
-// AddPending imports a public bundle as untrusted. It cannot be used to
-// authenticate mail until Approve confirms both key fingerprints locally.
-func (s *Store) AddPending(bundle identity.PublicBundle, now time.Time) error {
+func Fingerprint(bundle identity.PublicBundle) (string, error) {
 	if err := identity.ValidatePublicBundle(bundle); err != nil {
-		return fmt.Errorf("invalid peer public bundle: %w", err)
+		return "", err
 	}
-	if now.IsZero() || now.Unix() <= 0 {
-		return errors.New("peer import time is invalid")
+	id := strings.TrimPrefix(bundle.DeviceID, "mido1-")
+	if len(id) < 10 {
+		return "", errors.New("device ID is too short")
 	}
+	return strings.ToUpper(id[:10]), nil
+}
 
+func (s *Store) ImportPending(bundle identity.PublicBundle, now int64) (string, error) {
+	if err := identity.ValidatePublicBundle(bundle); err != nil {
+		return "", err
+	}
+	if now <= 0 {
+		return "", errors.New("invalid pairing timestamp")
+	}
+	fingerprint, err := Fingerprint(bundle)
+	if err != nil {
+		return "", err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.peers[bundle.DeviceID]; exists {
-		return ErrPeerExists
+	if current, ok := s.peers[bundle.DeviceID]; ok {
+		if current.Bundle != bundle {
+			return "", ErrKeyChange
+		}
+		return "", ErrPeerAlreadyKnown
 	}
-	if len(s.peers) >= maxPeers {
-		return errors.New("trust store peer limit reached")
+	s.peers[bundle.DeviceID] = PeerRecord{
+		Bundle: bundle, Fingerprint: fingerprint, Status: StatusPending, AddedAt: now,
 	}
-
-	s.peers[bundle.DeviceID] = Peer{
-		Bundle:  bundle,
-		Status:  StatusPending,
-		AddedAt: now.UTC().Unix(),
-	}
-	if err := s.persistLocked(); err != nil {
+	if err := s.persist(); err != nil {
 		delete(s.peers, bundle.DeviceID)
-		return err
+		return "", err
 	}
-	return nil
+	return fingerprint, nil
 }
 
-// Approve promotes a pending identity only when the operator supplies both
-// fingerprints obtained through an independent authenticated channel.
-func (s *Store) Approve(deviceID, signingKeyID, hpkeKeyID string, now time.Time) error {
-	if strings.TrimSpace(deviceID) == "" || strings.TrimSpace(signingKeyID) == "" ||
-		strings.TrimSpace(hpkeKeyID) == "" || now.IsZero() || now.Unix() <= 0 {
-		return errors.New("peer approval requires device ID, both key fingerprints, and a valid time")
+func (s *Store) Approve(deviceID, expectedFingerprint string, now int64) error {
+	if now <= 0 {
+		return errors.New("invalid approval timestamp")
 	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	peer, exists := s.peers[deviceID]
-	if !exists {
+	record, ok := s.peers[deviceID]
+	if !ok {
 		return ErrPeerNotFound
 	}
-	if peer.Status != StatusPending {
-		return ErrNotPending
+	if record.Status != StatusPending {
+		return ErrPeerNotPending
 	}
-	if peer.Bundle.SigningKeyID != signingKeyID || peer.Bundle.HPKEKeyID != hpkeKeyID {
-		return ErrFingerprintCheck
+	if subtle.ConstantTimeCompare([]byte(record.Fingerprint), []byte(strings.ToUpper(expectedFingerprint))) != 1 {
+		return ErrFingerprint
 	}
-
-	peer.Status = StatusTrusted
-	peer.ApprovedAt = now.UTC().Unix()
-	s.peers[deviceID] = peer
-	if err := s.persistLocked(); err != nil {
-		peer.Status = StatusPending
-		peer.ApprovedAt = 0
-		s.peers[deviceID] = peer
+	record.Status, record.ApprovedAt = StatusTrusted, now
+	s.peers[deviceID] = record
+	if err := s.persist(); err != nil {
+		record.Status, record.ApprovedAt = StatusPending, 0
+		s.peers[deviceID] = record
 		return err
 	}
 	return nil
 }
 
-// Trusted returns only explicitly approved peers. Pending entries are invisible
-// to authentication code.
-func (s *Store) Trusted(deviceID string) (identity.PublicBundle, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	peer, exists := s.peers[deviceID]
-	if !exists || peer.Status != StatusTrusted {
-		return identity.PublicBundle{}, false
-	}
-	return peer.Bundle, true
-}
-
-func (s *Store) Get(deviceID string) (Peer, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	peer, exists := s.peers[deviceID]
-	return peer, exists
-}
-
-func (s *Store) List() []Peer {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	peers := make([]Peer, 0, len(s.peers))
-	for _, peer := range s.peers {
-		peers = append(peers, peer)
-	}
-	sort.Slice(peers, func(i, j int) bool {
-		return peers[i].Bundle.DeviceID < peers[j].Bundle.DeviceID
-	})
-	return peers
-}
-
-// Remove revokes an identity locally. The caller must be an explicit local
-// administrative action; no mail message can invoke this method.
-func (s *Store) Remove(deviceID string) error {
+func (s *Store) GetTrusted(deviceID string) (identity.PublicBundle, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	peer, exists := s.peers[deviceID]
-	if !exists {
+	record, ok := s.peers[deviceID]
+	if !ok {
+		return identity.PublicBundle{}, ErrPeerNotFound
+	}
+	if record.Status != StatusTrusted {
+		return identity.PublicBundle{}, fmt.Errorf("peer is not trusted (status %q)", record.Status)
+	}
+	return record.Bundle, nil
+}
+
+func (s *Store) Revoke(deviceID string, now int64) error {
+	if now <= 0 {
+		return errors.New("invalid revocation timestamp")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.peers[deviceID]
+	if !ok {
 		return ErrPeerNotFound
 	}
-	delete(s.peers, deviceID)
-	if err := s.persistLocked(); err != nil {
-		s.peers[deviceID] = peer
+	if record.Status == StatusRevoked {
+		return nil
+	}
+	old := record
+	record.Status, record.RevokedAt = StatusRevoked, now
+	s.peers[deviceID] = record
+	if err := s.persist(); err != nil {
+		s.peers[deviceID] = old
 		return err
 	}
 	return nil
+}
+
+func (s *Store) List() []PeerRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	records := make([]PeerRecord, 0, len(s.peers))
+	for _, record := range s.peers {
+		records = append(records, record)
+	}
+	sort.Slice(records, func(i, j int) bool { return records[i].Bundle.DeviceID < records[j].Bundle.DeviceID })
+	return records
 }
 
 func (s *Store) load() error {
@@ -209,114 +195,93 @@ func (s *Store) load() error {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("inspect peer trust store: %w", err)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("trust store must be a private regular file")
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return errors.New("peer trust store must be a private regular file")
+	if info.Size() > maxFileBytes {
+		return errors.New("trust store exceeds size limit")
 	}
-	if info.Size() > maxStoreSize {
-		return errors.New("peer trust store exceeds size limit")
-	}
-
 	file, err := os.Open(s.path)
 	if err != nil {
-		return fmt.Errorf("open peer trust store: %w", err)
+		return err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxStoreSize+1))
-	if err != nil {
-		return fmt.Errorf("read peer trust store: %w", err)
+	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
+	if err != nil || len(data) > maxFileBytes {
+		return errors.New("cannot read trust store within size limit")
 	}
-	if len(data) > maxStoreSize {
-		return errors.New("peer trust store exceeds size limit")
-	}
-	canonical, err := jcs.Transform(data)
-	if err != nil {
-		return fmt.Errorf("peer trust store JSON is invalid: %w", err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(canonical))
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	decoder.DisallowUnknownFields()
-	var state diskState
-	if err := decoder.Decode(&state); err != nil {
-		return fmt.Errorf("decode peer trust store: %w", err)
+	var disk diskStore
+	if err := decoder.Decode(&disk); err != nil {
+		return fmt.Errorf("decode trust store: %w", err)
 	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return errors.New("peer trust store contains trailing JSON")
+		return errors.New("trust store contains trailing JSON")
 	}
-	if state.Version != storeVersion || len(state.Peers) > maxPeers {
-		return errors.New("peer trust store version or peer count is invalid")
+	if disk.Version != storeVersion {
+		return errors.New("unsupported trust store version")
 	}
-	if state.Peers == nil {
-		state.Peers = make(map[string]Peer)
-	}
-	for id, peer := range state.Peers {
-		if err := identity.ValidatePublicBundle(peer.Bundle); err != nil {
-			return fmt.Errorf("peer %q has invalid public bundle: %w", id, err)
+	for _, record := range disk.Peers {
+		fp, err := Fingerprint(record.Bundle)
+		if err != nil || fp != record.Fingerprint {
+			return errors.New("trust store contains invalid peer fingerprint")
 		}
-		if id != peer.Bundle.DeviceID || peer.AddedAt <= 0 {
-			return fmt.Errorf("peer %q has inconsistent identity metadata", id)
+		if record.Status != StatusPending && record.Status != StatusTrusted && record.Status != StatusRevoked {
+			return errors.New("trust store contains invalid peer status")
 		}
-		switch peer.Status {
-		case StatusPending:
-			if peer.ApprovedAt != 0 {
-				return fmt.Errorf("pending peer %q has approval timestamp", id)
-			}
-		case StatusTrusted:
-			if peer.ApprovedAt <= 0 || peer.ApprovedAt < peer.AddedAt {
-				return fmt.Errorf("trusted peer %q has invalid approval timestamp", id)
-			}
-		default:
-			return fmt.Errorf("peer %q has invalid trust status", id)
+		if record.AddedAt <= 0 || (record.Status == StatusTrusted && record.ApprovedAt <= 0) ||
+			(record.Status == StatusRevoked && record.RevokedAt <= 0) {
+			return errors.New("trust store contains invalid peer timestamps")
 		}
+		if _, exists := s.peers[record.Bundle.DeviceID]; exists {
+			return errors.New("trust store contains duplicate peers")
+		}
+		s.peers[record.Bundle.DeviceID] = record
 	}
-	s.peers = state.Peers
 	return nil
 }
 
-func (s *Store) persistLocked() error {
-	data, err := json.Marshal(diskState{Version: storeVersion, Peers: s.peers})
-	if err != nil {
-		return fmt.Errorf("encode peer trust store: %w", err)
+func (s *Store) persist() error {
+	records := make([]PeerRecord, 0, len(s.peers))
+	for _, record := range s.peers {
+		records = append(records, record)
+	}
+	sort.Slice(records, func(i, j int) bool { return records[i].Bundle.DeviceID < records[j].Bundle.DeviceID })
+	data, err := json.Marshal(diskStore{Version: storeVersion, Peers: records})
+	if err != nil || len(data) > maxFileBytes {
+		return errors.New("trust store serialization failed or exceeds size limit")
 	}
 	data = append(data, '\n')
-	if len(data) > maxStoreSize {
-		return errors.New("peer trust store exceeds size limit")
-	}
-
-	temp, err := os.CreateTemp(s.dir, ".peer-trust-*")
+	temp, err := os.CreateTemp(s.dir, ".trusted-peers-*")
 	if err != nil {
-		return fmt.Errorf("create trust-store temporary file: %w", err)
+		return err
 	}
 	tempPath := temp.Name()
 	defer os.Remove(tempPath)
 	if err := temp.Chmod(0600); err != nil {
 		_ = temp.Close()
-		return fmt.Errorf("secure trust-store temporary file: %w", err)
+		return err
 	}
 	if _, err := temp.Write(data); err != nil {
 		_ = temp.Close()
-		return fmt.Errorf("write trust store: %w", err)
+		return err
 	}
 	if err := temp.Sync(); err != nil {
 		_ = temp.Close()
-		return fmt.Errorf("sync trust store: %w", err)
+		return err
 	}
 	if err := temp.Close(); err != nil {
-		return fmt.Errorf("close trust store: %w", err)
+		return err
 	}
 	if err := os.Rename(tempPath, s.path); err != nil {
-		return fmt.Errorf("replace trust store: %w", err)
+		return err
 	}
-
 	dir, err := os.Open(s.dir)
 	if err != nil {
-		return fmt.Errorf("open trust-store directory: %w", err)
+		return err
 	}
 	defer dir.Close()
-	if err := dir.Sync(); err != nil {
-		return fmt.Errorf("sync trust-store directory: %w", err)
-	}
-	return nil
+	return dir.Sync()
 }

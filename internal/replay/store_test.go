@@ -1,148 +1,54 @@
 package replay
 
 import (
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/colinqd/mido-debian/internal/identity"
 )
 
-func testReplayIdentity(t *testing.T) (string, string) {
-	t.Helper()
-	id, err := identity.Generate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id.PublicBundle().DeviceID, "AAAAAAAAAAAAAAAAAAAAAA"
-}
-
-func TestBeginCompleteAndDuplicateAcrossRestart(t *testing.T) {
+func TestReplayPersistsAcrossRestartAndScopesBySender(t *testing.T) {
 	dir := t.TempDir()
+	now := time.Unix(1_798_000_000, 0)
+	id := base64.RawURLEncoding.EncodeToString([]byte("0123456789abcdef"))
 	store, err := New(dir)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil { t.Fatal(err) }
+	if err := store.Accept("mido1-peer", id, now.Add(time.Hour), now); err != nil { t.Fatal(err) }
+	if err := store.Accept("mido1-peer", id, now.Add(time.Hour), now); !errors.Is(err, ErrReplayDetected) {
+		t.Fatalf("duplicate error=%v", err)
 	}
-	sender, messageID := testReplayIdentity(t)
-	now := time.Unix(1_798_000_000, 0)
-	expiresAt := now.Add(time.Hour)
-
-	process, err := store.Begin(sender, messageID, expiresAt, now)
-	if err != nil || !process {
-		t.Fatalf("first Begin = %v, %v", process, err)
+	reloaded, err := New(dir)
+	if err != nil { t.Fatal(err) }
+	if err := reloaded.Accept("mido1-peer", id, now.Add(time.Hour), now); !errors.Is(err, ErrReplayDetected) {
+		t.Fatalf("restart duplicate error=%v", err)
 	}
-	if _, err := store.Begin(sender, messageID, expiresAt, now); !errors.Is(err, ErrAlreadyProcessing) {
-		t.Fatalf("concurrent Begin error = %v", err)
-	}
-	if err := store.Complete(sender, messageID); err != nil {
-		t.Fatal(err)
-	}
-	process, err = store.Begin(sender, messageID, expiresAt, now)
-	if err != nil || process {
-		t.Fatalf("completed duplicate Begin = %v, %v; want false,nil", process, err)
-	}
-
-	reopened, err := New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	process, err = reopened.Begin(sender, messageID, expiresAt, now)
-	if err != nil || process {
-		t.Fatalf("restart duplicate Begin = %v, %v; want false,nil", process, err)
-	}
-	info, err := os.Stat(filepath.Join(dir, fileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0600 {
-		t.Fatalf("replay store permissions = %04o, want 0600", info.Mode().Perm())
+	if err := reloaded.Accept("mido1-other", id, now.Add(time.Hour), now); err != nil {
+		t.Fatalf("different sender namespace rejected: %v", err)
 	}
 }
 
-func TestPendingReservationCanResumeAfterRestart(t *testing.T) {
-	dir := t.TempDir()
-	store, err := New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sender, messageID := testReplayIdentity(t)
-	now := time.Unix(1_798_000_000, 0)
-	if process, err := store.Begin(sender, messageID, now.Add(time.Hour), now); err != nil || !process {
-		t.Fatalf("first Begin = %v, %v", process, err)
-	}
-
-	reopened, err := New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if process, err := reopened.Begin(sender, messageID, now.Add(time.Hour), now); err != nil || !process {
-		t.Fatalf("pending reservation was not recoverable: %v, %v", process, err)
-	}
-	if err := reopened.Complete(sender, messageID); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestAbandonAllowsRetryButDoesNotForgetReservation(t *testing.T) {
+func TestReplayPrunesExpiredRecords(t *testing.T) {
 	store, err := New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	sender, messageID := testReplayIdentity(t)
+	if err != nil { t.Fatal(err) }
 	now := time.Unix(1_798_000_000, 0)
-	if _, err := store.Begin(sender, messageID, now.Add(time.Hour), now); err != nil {
-		t.Fatal(err)
-	}
-	store.Abandon(sender, messageID)
-	if process, err := store.Begin(sender, messageID, now.Add(time.Hour), now); err != nil || !process {
-		t.Fatalf("retry after Abandon = %v, %v", process, err)
-	}
+	id1 := base64.RawURLEncoding.EncodeToString([]byte("0123456789abcdef"))
+	id2 := base64.RawURLEncoding.EncodeToString([]byte("fedcba9876543210"))
+	if err := store.Accept("peer", id1, now.Add(time.Second), now); err != nil { t.Fatal(err) }
+	later := now.Add(2 * time.Second)
+	if err := store.Accept("peer", id2, later.Add(time.Minute), later); err != nil { t.Fatal(err) }
+	if store.Count() != 1 { t.Fatalf("expired records not pruned: %d", store.Count()) }
 }
 
-func TestReplayStorePrunesExpiredEntriesAndScopesBySender(t *testing.T) {
+func TestReplayRejectsInvalidIDAndSymlink(t *testing.T) {
 	store, err := New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	senderA, messageID := testReplayIdentity(t)
-	senderB, _ := testReplayIdentity(t)
-	now := time.Unix(1_798_000_000, 0)
-	if _, err := store.Begin(senderA, messageID, now.Add(time.Minute), now); err != nil {
-		t.Fatal(err)
-	}
-	store.Abandon(senderA, messageID)
-	if _, err := store.Begin(senderB, messageID, now.Add(time.Hour), now); err != nil {
-		t.Fatal(err)
-	}
-	store.Abandon(senderB, messageID)
-
-	later := now.Add(2 * time.Minute)
-	if _, err := store.Begin(senderA, messageID, later.Add(time.Hour), later); err != nil {
-		t.Fatalf("expired reservation was not pruned: %v", err)
-	}
-}
-
-func TestReplayStoreRejectsInvalidIDsAndSymlink(t *testing.T) {
-	store, err := New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Unix(1_798_000_000, 0)
-	if _, err := store.Begin("not-a-device-id", "bad", now.Add(time.Minute), now); err == nil {
-		t.Fatal("expected invalid identifiers to be rejected")
-	}
-
+	if err != nil { t.Fatal(err) }
+	now := time.Now()
+	if err := store.Accept("peer", "bad", now.Add(time.Minute), now); err == nil { t.Fatal("invalid ID accepted") }
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
-	if err := os.WriteFile(target, []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, filepath.Join(dir, fileName)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := New(dir); err == nil {
-		t.Fatal("expected replay store symlink to be rejected")
-	}
+	if err := os.WriteFile(target, []byte("{\"version\":1,\"records\":[]}"), 0600); err != nil { t.Fatal(err) }
+	if err := os.Symlink(target, filepath.Join(dir, fileName)); err != nil { t.Fatal(err) }
+	if _, err := New(dir); err == nil { t.Fatal("replay cache symlink accepted") }
 }
