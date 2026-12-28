@@ -276,6 +276,34 @@ func Open(local *identity.Identity, trustedPeer identity.PublicBundle, encoded [
 	return OpenedMessage{Header: envelope.Header, Payload: canonicalPayload}, nil
 }
 
+// InspectHeader parses only the untrusted routing header. Its sender ID may be
+// used to select a locally paired key, but must never be treated as proof of
+// identity until Open verifies the signature and decrypts the envelope.
+func InspectHeader(encoded []byte) (Header, error) {
+	if len(encoded) == 0 || len(encoded) > MaxEnvelopeSize {
+		return Header{}, fmt.Errorf("%w: envelope size is outside the allowed range", ErrInvalidEnvelope)
+	}
+	canonicalInput, err := jcs.Transform(encoded)
+	if err != nil {
+		return Header{}, fmt.Errorf("%w: invalid JSON or duplicate property", ErrInvalidEnvelope)
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(canonicalInput)))
+	decoder.DisallowUnknownFields()
+	var envelope Envelope
+	if err := decoder.Decode(&envelope); err != nil {
+		return Header{}, fmt.Errorf("%w: envelope fields are invalid", ErrInvalidEnvelope)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return Header{}, fmt.Errorf("%w: envelope contains trailing JSON", ErrInvalidEnvelope)
+	}
+	if envelope.Protocol != Protocol || envelope.Version != Version ||
+		envelope.Suite != Suite || !validMessageType(envelope.MessageType) {
+		return Header{}, fmt.Errorf("%w: unsupported protocol, suite, or message type", ErrInvalidEnvelope)
+	}
+	return envelope.Header, nil
+}
+
 func MaxLifetime(messageType string) time.Duration {
 	switch messageType {
 	case "presence", "status", "pairing-request":

@@ -151,3 +151,31 @@ func TestEnvelopeRejectsUnknownFields(t *testing.T) {
 		t.Fatalf("unknown field error = %v", err)
 	}
 }
+
+
+func TestInspectHeaderIsOnlyAnUntrustedLookupHint(t *testing.T) {
+	sender, recipient := newPair(t)
+	now := time.Unix(1_798_000_000, 0)
+	encoded, err := Seal(sender, recipient.PublicBundle(), "presence", []byte("{\"state\":\"online\"}"), now, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, err := InspectHeader(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if header.SenderDeviceID != sender.PublicBundle().DeviceID ||
+		header.RecipientDeviceID != recipient.PublicBundle().DeviceID {
+		t.Fatalf("InspectHeader returned unexpected routing hint: %+v", header)
+	}
+
+	var envelope map[string]any
+	if err := json.Unmarshal(encoded, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	envelope["unexpected"] = true
+	unknown, _ := json.Marshal(envelope)
+	if _, err := InspectHeader(unknown); !errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("unknown header field error = %v", err)
+	}
+}
