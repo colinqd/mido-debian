@@ -113,7 +113,6 @@ func TestCoordinatorRequiresLocalAuthorizationAndKeepsStatusAdvisory(t *testing.
 	}
 }
 
-
 func TestStoreRejectsIllegalStateTransition(t *testing.T) {
 	store, err := NewStore(filepath.Join(t.TempDir(), "state"))
 	if err != nil {
