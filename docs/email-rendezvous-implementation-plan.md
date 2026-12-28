@@ -54,7 +54,7 @@ The CLI provides local key and peer administration only; it does not start the m
 
 ### M3 — Session coordination prototype
 
-- [x] Durable presence and session metadata store with strict JCS JSON, atomic replacement, 0700/0600 permissions, record limits and SDP digest-only persistence.
+- [x] Durable presence and session metadata store with strict JCS JSON, atomic replacement, 0700/0600 permissions, record limits, legal state-transition enforcement and SDP digest-only persistence.
 - [x] Authenticated coordinator accepts only verified OpenedMessage values; local authorization is the only path from REQUESTED to AUTHORIZED, and approved services must be a subset of the request and local loopback allowlist.
 - [x] Session request idempotency, offer/answer sequencing, close transitions, remote status as advisory only, and tests for wrong peer, unapproved service, duplicate properties and SDP credential non-persistence.
 - [x] Local CLI session list/approve/reject/close commands; approval reads the strict local configuration allow-list and cannot grant services outside the request.
