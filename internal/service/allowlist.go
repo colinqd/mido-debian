@@ -54,7 +54,6 @@ func (r *Registry) Resolve(id string) (Target, error) {
 	return target, nil
 }
 
-
 func (r *Registry) IDs() []string {
 	if r == nil {
 		return nil
