@@ -164,7 +164,7 @@ func TestCoordinatorProcessorAdaptsAuthenticatedMessages(t *testing.T) {
 	message := testMessage("presence", peer, messageID, PresencePayload{
 		Status: "online",
 		Capabilities: []string{"webrtc-datachannel"},
-		BootID: base64.RawURLEncoding.EncodeToString([]byte("boot-id-12345678")),
+		BootID: "boot-id-12345678",
 	}, now)
 	if err := processor.Process(context.Background(), message); err != nil {
 		t.Fatal(err)
