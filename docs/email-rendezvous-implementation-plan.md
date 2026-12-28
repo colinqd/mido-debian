@@ -57,11 +57,11 @@ The CLI provides local key and peer administration only; it does not start the m
 - [x] Durable presence and session metadata store with strict JCS JSON, atomic replacement, 0700/0600 permissions, record limits, legal state-transition enforcement and SDP digest-only persistence.
 - [x] Authenticated coordinator accepts only verified OpenedMessage values; local authorization is the only path from REQUESTED to AUTHORIZED, and approved services must be a subset of the request and local loopback allowlist.
 - [x] Session request idempotency, offer/answer sequencing, close transitions, remote status as advisory only, and tests for wrong peer, unapproved service, duplicate properties and SDP credential non-persistence.
-- [x] Local CLI session list/approve/reject/close commands; approval reads the strict local configuration allow-list and cannot grant services outside the request.
+- [x] Local CLI session list/approve/reject/close commands; approval requires a configured loopback target mapping and cannot grant services outside the request or local mapping.
 - [ ] Wire the coordinator to a durable idempotent business processor and authenticated mailbox runner; keep remote action execution disabled.
 - [ ] Cross-language signaling vectors, crash/disk failure injection, two-process locking policy and WebRTC P2P integration.
 
-M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). This is a development-host library/CLI milestone only: no mailbox daemon, WebRTC transport, service forwarding, or handset deployment is enabled.
+M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). The service-target registry and config integration are in progress; only literal loopback IP targets are accepted. This is a development-host library/CLI milestone only: no mailbox daemon, WebRTC transport, service forwarding, or handset deployment is enabled.
 
 ## 3. Proposed repository layout
 
@@ -89,6 +89,7 @@ The current non-secret configuration is strict JSON (`config.example.json`); unk
 - SMTP host, port, TLS mode, sender identity;
 - authentication mode (oauth2 or service-supported app password);
 - trusted peer public-key references and allowed service IDs;
+- explicit `service_targets` mapping from symbolic IDs to literal loopback IPs and TCP ports; no target mapping is enabled by default;
 - polling fallback minimum/maximum interval;
 - message size, MIME depth, and session lifetime limits;
 - structured log level and state directory.
