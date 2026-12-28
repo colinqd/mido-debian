@@ -51,3 +51,11 @@ func TestRegistryRejectsInvalidAndDuplicateTargets(t *testing.T) {
 		})
 	}
 }
+
+
+func TestNilRegistryLookupFailsClosed(t *testing.T) {
+	var registry *Registry
+	if _, err := registry.Resolve("ssh"); !errors.Is(err, ErrUnknownService) {
+		t.Fatalf("nil registry error = %v", err)
+	}
+}
