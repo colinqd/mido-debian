@@ -112,3 +112,32 @@ func TestCoordinatorRequiresLocalAuthorizationAndKeepsStatusAdvisory(t *testing.
 		t.Fatal("raw SDP was persisted")
 	}
 }
+
+
+func TestStoreRejectsIllegalStateTransition(t *testing.T) {
+	store, err := NewStore(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	record := SessionRecord{
+		SessionID: "transition-check",
+		PeerDeviceID: testDeviceID(t),
+		State: Requested,
+		Transport: "webrtc",
+		ClientNonce: base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+		RequestedServices: []string{"ssh"},
+		RequestedAt: now.Unix(),
+		ExpiresAt: now.Add(5*time.Minute).Unix(),
+		UpdatedAt: now.Unix(),
+		LastMessageID: base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+	}
+	if err := store.SaveSession(record); err != nil {
+		t.Fatal(err)
+	}
+	record.State = Active
+	record.UpdatedAt = now.Add(time.Second).Unix()
+	if err := store.SaveSession(record); err == nil {
+		t.Fatal("store accepted a state jump that bypasses authorization and negotiation")
+	}
+}
