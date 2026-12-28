@@ -3,6 +3,7 @@ package outboxworker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -26,9 +27,9 @@ func TestWorkerMarksAcceptedMessageSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"protocol":"mido-ercp","version":1}`)
-	message := mailbox.OutboundMessage{To: "peer@example.invalid", ContentType: "application/vnd.mido.ercp+json", Subject: "mido", Body: body}
 	id := "AAAAAAAAAAAAAAAAAAAAAA"
+	body := []byte(fmt.Sprintf(`{"protocol":"mido-ercp","version":1,"message_id":%q}`, id))
+	message := mailbox.OutboundMessage{To: "peer@example.invalid", ContentType: "application/vnd.mido.ercp+json", Subject: "mido", Body: body}
 	if err := queue.Enqueue(id, message, now); err != nil {
 		t.Fatal(err)
 	}
@@ -50,8 +51,8 @@ func TestWorkerSchedulesRetryAfterSendFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message := mailbox.OutboundMessage{To: "peer@example.invalid", ContentType: "application/vnd.mido.ercp+json", Subject: "mido", Body: []byte(`{"protocol":"mido-ercp","version":1}`)}
 	id := "AQAAAAAAAAAAAAAAAAAAAA"
+	message := mailbox.OutboundMessage{To: "peer@example.invalid", ContentType: "application/vnd.mido.ercp+json", Subject: "mido", Body: []byte(fmt.Sprintf(`{"protocol":"mido-ercp","version":1,"message_id":%q}`, id))}
 	if err := queue.Enqueue(id, message, now); err != nil {
 		t.Fatal(err)
 	}
