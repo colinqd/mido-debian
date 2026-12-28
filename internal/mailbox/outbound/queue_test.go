@@ -27,9 +27,9 @@ func TestEnqueueEnvelopeSealsForTrustedPeerAndPersists(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	bootID := base64.RawURLEncoding.EncodeToString([]byte("boot-id-12345678"))
 	payload := map[string]any{
-		"status": "online",
+		"status":       "online",
 		"capabilities": []string{"webrtc-datachannel"},
-		"boot_id": bootID,
+		"boot_id":      bootID,
 	}
 	messageID, err := EnqueueEnvelope(context.Background(), queue, local, remote.PublicBundle(), "peer@example.invalid", "presence", payload, now, 5*time.Minute)
 	if err != nil {
