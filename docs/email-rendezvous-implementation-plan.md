@@ -64,7 +64,7 @@ The CLI provides local key and peer administration only; it does not start the m
 - [ ] Add durable outbound SMTP queue, presence/offer/answer response generation and end-to-end session lifecycle orchestration; keep remote action execution disabled.
 - [ ] Cross-language signaling vectors, crash/disk failure injection, two-process locking policy and WebRTC P2P integration.
 
-M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). The service-target registry and config integration pass Go 1.27.5 CI run #108; only literal loopback IP targets and explicit TCP ports are accepted. The CoordinatorProcessor adapter and its cancellation/persistence tests pass Go 1.27.5 CI run #116. The read-only IMAP receive command and protected credential-file source pass Go 1.27.5 CI run #124. This is a development-host library/CLI milestone only: no mailbox daemon, WebRTC transport, service forwarding, or handset deployment is enabled.
+M3 implementation and local session administration pass Go 1.27.5 CI run #79 (format, vet, race tests, govulncheck, build). The service-target registry and config integration pass Go 1.27.5 CI run #108; only literal loopback IP targets and explicit TCP ports are accepted. The CoordinatorProcessor adapter and its cancellation/persistence tests pass Go 1.27.5 CI run #116. The read-only IMAP receive command and protected credential-file source pass Go 1.27.5 CI run #124; credential file opens also verify inode identity to reject path swaps, covered by run #126. This is a development-host library/CLI milestone only: no mailbox daemon, WebRTC transport, service forwarding, or handset deployment is enabled.
 
 ## 3. Proposed repository layout
 
