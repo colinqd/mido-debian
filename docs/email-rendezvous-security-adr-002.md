@@ -26,7 +26,7 @@ The stable DeviceID is derived from a domain-separated SHA-256 digest over the c
 
 The wire DeviceID is `mido1-` followed by unpadded base32 of the full 32-byte digest. Key IDs are SHA-256 fingerprints of the corresponding public key, encoded as unpadded base64url. The public bundle contains protocol version, DeviceID, Ed25519 public key, X25519 public key, and both key IDs.
 
-Private keys are never included in public bundles, mailbox messages, logs, issue comments, or CI artifacts. The prototype stores a local identity file under an absolute state directory with directory mode 0700 and file mode 0600, strict size/version checks, and atomic replacement. This protects against other unprivileged local users; it does not protect against compromise of the service account or root. Production deployment should prefer systemd credentials or hardware-backed storage if available.
+Private keys are never included in public bundles, mailbox messages, logs, issue comments, or CI artifacts. The prototype stores a local identity file under an absolute state directory with directory mode 0700 and file mode 0600, strict size/version checks, and atomic creation that never overwrites an existing identity. This protects against other unprivileged local users; it does not protect against compromise of the service account or root. Production deployment should prefer systemd credentials or hardware-backed storage if available.
 
 Identity rotation, recovery, multi-device accounts, and revocation are deferred. A key change must be treated as a new identity until re-paired; never silently replace a trusted key from an email message.
 

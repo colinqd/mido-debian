@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,8 +64,7 @@ func Generate() (*Identity, error) {
 }
 
 func LoadOrCreate(stateDir string) (*Identity, error) {
-	path, err := identityPath(stateDir, true)
-	if err != nil {
+	if _, err := identityPath(stateDir, true); err != nil {
 		return nil, err
 	}
 	identity, err := Load(stateDir)
@@ -87,7 +85,6 @@ func LoadOrCreate(stateDir string) (*Identity, error) {
 		}
 		return nil, err
 	}
-	_ = path
 	return identity, nil
 }
 
@@ -321,7 +318,7 @@ func identityPath(stateDir string, createDir bool) (string, error) {
 
 func keyID(public []byte) string {
 	digest := sha256.Sum256(public)
-	return hex.EncodeToString(digest[:])
+	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
 func deviceID(signingPublic, hpkePublic []byte) string {

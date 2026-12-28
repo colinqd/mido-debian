@@ -1,6 +1,6 @@
 # ERCP v1 implementation plan
 
-Status: M0 complete; M1 transport adapters, local TLS IMAP/SMTP protocol integration tests, secure UID checkpoint storage, and an at-least-once receive runner are implemented and pass Go 1.25 CI. Provider interoperability, two-account end-to-end delivery, OAuth onboarding, and CLI service wiring remain open. No real mailbox credentials used and no runtime code deployed.
+Status: M0 complete; M1 transport adapters, local TLS IMAP/SMTP protocol integration tests, secure UID checkpoint storage, and an at-least-once receive runner are implemented and pass Go 1.27.5 CI. M2 identity and encrypted-envelope prototypes are now present; pairing, replay persistence, and runtime handler integration remain incomplete. Provider interoperability, two-account end-to-end delivery, OAuth onboarding, and CLI service wiring remain open. No real mailbox credentials used and no runtime code deployed.
 Branch: design/signaling-ddns-network-architecture
 Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
 
@@ -23,9 +23,10 @@ The first increment does not attempt P2P networking, arbitrary service forwardin
 - [x] SMTP submission adapter: implicit TLS / STARTTLS, XOAUTH2 or provider-issued app password, bounded ERCP v1 JSON/MIME payload.
 - [x] IMAP receive adapter: implicit TLS / STARTTLS, XOAUTH2 or provider-issued app password, readonly mailbox access, UIDVALIDITY + UID cursor, bounded UID batches, BODY.PEEK[] and bounded MIME parsing.
 - [x] IMAP IDLE notifications with periodic poll fallback; IDLE is not treated as the durable cursor.
-- [ ] Disposable local IMAP/SMTP integration tests, reconnect/UID reset cases and end-to-end two-mailbox delivery.
-- [ ] Gmail and Microsoft OAuth onboarding and real-provider interoperability; no support claim until tested.
-- [ ] Wire the mailbox adapters into the agent's long-running service and local state persistence.
+- [x] Local TLS IMAP and SMTP protocol integration tests, secure UID checkpoint storage, and at-least-once receive runner library.
+- [ ] Two-mailbox end-to-end delivery, reconnect/failure injection, and real-provider interoperability; no provider support claim until tested.
+- [ ] Gmail and Microsoft OAuth onboarding, token refresh, and protected local secret storage.
+- [ ] Wire adapters into the long-running CLI service behind verified pairing/signature/replay handling; inbound actions remain disabled.
 
 ## 3. Proposed repository layout
 
@@ -69,7 +70,7 @@ Define additional boundaries: IdentityStore; EnvelopeCodec; StateStore; PeerAuth
 ## 6. Security requirements
 
 - Do not implement custom cryptographic primitives or invent a signature encoding.
-- Freeze canonicalization and HPKE/AEAD suite in a separately reviewed protocol ADR before coding envelope cryptography.
+- Canonicalization and HPKE/AEAD suite are frozen in security ADR 002 for the prototype; independent cryptographic review and conformance vectors remain mandatory before production use.
 - Reject oversized messages before parsing; cap MIME nesting, attachment size, JSON depth and field lengths.
 - Verify sender signature against an already-paired key before accepting payload commands.
 - Bind signature to protocol version, sender, recipient, message type, message_id, session_id, created_at and expires_at.
@@ -98,16 +99,20 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 
 ### M1 — Mailbox transport
 - [x] Provider-neutral interface and SMTP/IMAP transport adapters implemented as development prototypes.
-- [x] Local TLS IMAP and SMTP protocol integration tests pass on Go 1.25 CI; IMAP tests cover UIDVALIDITY reset and replay-free cursor polling.
+- [x] Local TLS IMAP and SMTP protocol integration tests pass on Go 1.27.5 CI; IMAP tests cover UIDVALIDITY reset and repeat polling.
 - [x] Atomic cursor checkpoint store and at-least-once receiver runner library pass race tests; the runner is not yet enabled by the CLI.
 - [ ] Two-mailbox end-to-end test and provider interoperability (Gmail, Outlook.com/Microsoft 365, generic IMAP/SMTP).
 - [ ] Provider-specific Gmail and Microsoft OAuth onboarding, token refresh, and protected local secret storage.
 - [ ] Wire adapters into the long-running CLI service behind an authenticated ERCP handler; keep inbound actions disabled until M2 pairing/signature/replay checks exist.
 
 ### M2 — ERCP identity and envelope
-- Protocol ADR approved.
-- Key generation, pairing import/export, signature/encryption and replay protection tests pass.
-- No untrusted email can execute a service action.
+- [x] Security ADR 002 approved; fixed Ed25519 + RFC 9180 HPKE suite and RFC 8785 JCS profile documented.
+- [x] Device identity key generation/loading, public-bundle validation, key fingerprints, and private file permissions implemented.
+- [x] Signed/encrypted ERCP envelope Seal/Open prototype with sender trust input, metadata binding, expiry, and tamper tests.
+- [ ] Explicit peer trust store, out-of-band pairing approval, key rotation/revocation.
+- [ ] Durable replay cache, duplicate message ID rejection, and crash-safe action/checkpoint transaction semantics.
+- [ ] RFC 9180 and RFC 8785 conformance vectors plus cross-language interoperability fixtures.
+- [ ] Wire verified envelope handling into mailbox runner; keep all actions disabled until trust and replay checks are complete.
 
 ### M3 — Presence and session coordination
 - Two test agents exchange presence, request, offer, answer and status messages.
@@ -130,7 +135,7 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 ## 9. Open engineering decisions
 
 - Confirm handset userspace architecture and available Go toolchain before selecting build target; do not infer solely from phone model.
-- Go baseline 1.25.x and the prototype IMAP dependency are pinned; re-evaluate the pre-stable go-imap/v2 dependency before production release.
+- Go baseline 1.27.5 and the prototype IMAP dependency are pinned; re-evaluate the pre-stable go-imap/v2 dependency before production release.
 - Select and document exact HPKE implementation and suite; illustrative primitive list is not a frozen cryptographic specification.
 - Determine one mailbox per device versus dedicated shared coordination mailbox; per-device accounts are safer for credential isolation.
 - Evaluate whether email-only SDP exchange has acceptable setup latency. If not, retain email for discovery/pairing and add a separate real-time signaling channel.

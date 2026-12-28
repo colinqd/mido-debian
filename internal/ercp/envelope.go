@@ -3,8 +3,8 @@ package ercp
 
 import (
 	"crypto/ecdh"
-	"crypto/hpke"
 	"crypto/ed25519"
+	"crypto/hpke"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"

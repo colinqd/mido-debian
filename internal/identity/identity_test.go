@@ -21,6 +21,9 @@ func TestGenerateStablePublicBundleAndSignature(t *testing.T) {
 		t.Fatal("independent identities received the same DeviceID")
 	}
 	bundle := one.PublicBundle()
+	if len(bundle.SigningKeyID) != 43 || len(bundle.HPKEKeyID) != 43 {
+		t.Fatal("key IDs must be unpadded base64url SHA-256 fingerprints")
+	}
 	if err := ValidatePublicBundle(bundle); err != nil {
 		t.Fatal(err)
 	}
