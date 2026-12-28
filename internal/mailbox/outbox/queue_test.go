@@ -114,8 +114,7 @@ func TestQueueRejectsUnsafeOutboxAndInvalidMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := testMessage(testID(3))
-	bad.To = "attacker@example.invalid
-Bcc: victim@example.invalid"
+	bad.To = "attacker@example.invalid\r\nBcc: victim@example.invalid"
 	if err := queue.Enqueue(testID(3), bad, time.Now()); err == nil {
 		t.Fatal("accepted recipient header injection")
 	}
