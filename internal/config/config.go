@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/mail"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -98,8 +99,8 @@ func (c Config) Validate() error {
 	if err := validateEndpoint("mailbox.smtp", c.Mailbox.SMTP); err != nil {
 		return err
 	}
-	if strings.TrimSpace(c.Runtime.StateDir) == "" {
-		return errors.New("runtime.state_dir is required")
+	if strings.TrimSpace(c.Runtime.StateDir) == "" || !filepath.IsAbs(c.Runtime.StateDir) {
+		return errors.New("runtime.state_dir must be an absolute path")
 	}
 	if c.Runtime.MaxMessageSize < 1024 || c.Runtime.MaxMessageSize > 10<<20 {
 		return errors.New("runtime.max_message_size must be between 1024 and 10485760 bytes")
