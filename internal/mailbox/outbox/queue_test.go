@@ -20,10 +20,10 @@ func testID(value byte) string {
 
 func testMessage(id string) mailbox.OutboundMessage {
 	return mailbox.OutboundMessage{
-		To: "peer@example.invalid",
+		To:          "peer@example.invalid",
 		ContentType: "application/vnd.mido.ercp+json",
-		Subject: "mido-ercp-v1",
-		Body: []byte(fmt.Sprintf(`{"protocol":"mido-ercp","version":1,"message_id":%q,"ciphertext":"test-only"}`, id)),
+		Subject:     "mido-ercp-v1",
+		Body:        []byte(fmt.Sprintf(`{"protocol":"mido-ercp","version":1,"message_id":%q,"ciphertext":"test-only"}`, id)),
 	}
 }
 
