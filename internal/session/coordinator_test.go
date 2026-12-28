@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -138,5 +139,52 @@ func TestStoreRejectsIllegalStateTransition(t *testing.T) {
 	record.UpdatedAt = now.Add(time.Second).Unix()
 	if err := store.SaveSession(record); err == nil {
 		t.Fatal("store accepted a state jump that bypasses authorization and negotiation")
+	}
+}
+
+
+func TestCoordinatorProcessorAdaptsAuthenticatedMessages(t *testing.T) {
+	store, err := NewStore(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	coordinator, err := NewCoordinator(store, []string{"ssh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	processor, err := NewCoordinatorProcessor(coordinator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	processor.Clock = func() time.Time { return now }
+	peer := testDeviceID(t)
+	messageID := base64.RawURLEncoding.EncodeToString(make([]byte, 16))
+	message := testMessage("presence", peer, messageID, PresencePayload{
+		Status: "online",
+		Capabilities: []string{"webrtc-datachannel"},
+		BootID: base64.RawURLEncoding.EncodeToString([]byte("boot-id-12345678")),
+	}, now)
+	if err := processor.Process(context.Background(), message); err != nil {
+		t.Fatal(err)
+	}
+	presence, ok := store.GetPresence(peer)
+	if !ok || presence.Status != "online" {
+		t.Fatalf("presence was not persisted: %+v", presence)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	otherPeer := testDeviceID(t)
+	otherMessage := testMessage("presence", otherPeer, messageID, PresencePayload{
+		Status: "online",
+		Capabilities: []string{"webrtc-datachannel"},
+		BootID: base64.RawURLEncoding.EncodeToString([]byte("boot-id-12345678")),
+	}, now)
+	if err := processor.Process(ctx, otherMessage); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled processor error = %v", err)
+	}
+	if _, ok := store.GetPresence(otherPeer); ok {
+		t.Fatal("cancelled processor persisted a presence")
 	}
 }
