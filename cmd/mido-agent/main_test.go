@@ -301,7 +301,6 @@ func TestTwoDevicePairingCeremony(t *testing.T) {
 	}
 }
 
-
 func TestSessionCLIRequiresLocalServiceApproval(t *testing.T) {
 	stateDir := t.TempDir()
 	peer, err := identity.Generate()
@@ -314,16 +313,16 @@ func TestSessionCLIRequiresLocalServiceApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := sessioncoord.SessionRecord{
-		SessionID: "cli-session",
-		PeerDeviceID: peer.PublicBundle().DeviceID,
-		State: sessioncoord.Requested,
-		Transport: "webrtc",
-		ClientNonce: base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+		SessionID:         "cli-session",
+		PeerDeviceID:      peer.PublicBundle().DeviceID,
+		State:             sessioncoord.Requested,
+		Transport:         "webrtc",
+		ClientNonce:       base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
 		RequestedServices: []string{"ssh"},
-		RequestedAt: now.Unix(),
-		ExpiresAt: now.Add(5*time.Minute).Unix(),
-		UpdatedAt: now.Unix(),
-		LastMessageID: base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+		RequestedAt:       now.Unix(),
+		ExpiresAt:         now.Add(5 * time.Minute).Unix(),
+		UpdatedAt:         now.Unix(),
+		LastMessageID:     base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
 	}
 	if err := store.SaveSession(record); err != nil {
 		t.Fatal(err)
