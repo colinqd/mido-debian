@@ -374,3 +374,17 @@ func TestSessionCLIRequiresLocalServiceApproval(t *testing.T) {
 		t.Fatalf("unexpected session list: %+v", listed)
 	}
 }
+
+
+func TestMailCommandValidatesSubcommandAndConfigBeforeConnecting(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"mail", "unknown"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("unknown mail subcommand code = %d, want 2", code)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	missingConfig := filepath.Join(t.TempDir(), "missing.json")
+	if code := run([]string{"mail", "receive", "--config", missingConfig}, &stdout, &stderr); code != 1 {
+		t.Fatalf("missing mail config code = %d, want 1", code)
+	}
+}
