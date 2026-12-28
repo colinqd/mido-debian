@@ -92,8 +92,10 @@ The payload body is encrypted. The following outer metadata remains visible to m
 
 - Generate a fresh cryptographically random 128-bit message ID for every envelope.
 - Enforce `created_at <= expires_at`, a bounded maximum lifetime per message type, and a limited clock-skew allowance.
-- Keep a durable replay/deduplication record keyed by `sender_device_id + message_id`; reject duplicate IDs and persist the replay record before any state-changing action.
-- The current mailbox receiver provides at-least-once delivery. Handlers must be idempotent. Cursor advancement, replay-record persistence, and action processing must be coordinated so a crash cannot repeat a side effect.
+- Keep a durable replay record keyed by `sender_device_id + message_id` with `pending` and `completed` states. The handler creates and fsyncs a pending reservation only after signature, trust, recipient and expiry verification, and before calling a processor. A completed duplicate is acknowledged as a no-op; an in-flight duplicate is rejected.
+- On processor success, mark the reservation completed and fsync it. On a transient processor error, release only the in-process reservation and leave the durable pending record so the at-least-once mailbox runner can retry it after restart.
+- A crash after a business side effect but before the replay reservation becomes completed can cause the processor to run again. Therefore every processor must be idempotent using `(sender_device_id, message_id)` as its idempotency key. A durable inbox/side-effect transaction is required before enabling real actions in the CLI.
+- Cursor advancement occurs only after the handler succeeds. The replay store and trust store currently use process-local mutexes and atomic file replacement; run exactly one agent process per state directory. Multi-process sharing requires a cross-process lock or transactional database and is not supported by this prototype.
 - Delayed, repeated, or out-of-order email delivery is expected. Session state transitions must reject stale or illegal transitions.
 - Exact expiry windows by message type are frozen in the protocol implementation plan before messages are emitted by production clients.
 
@@ -103,7 +105,7 @@ The payload body is encrypted. The following outer metadata remains visible to m
 - Do not log private keys, tokens, signatures, ciphertext/plaintext, SDP, or complete email bodies.
 - Do not expose private-key export through the network API.
 - Do not permit remote arbitrary IP/port forwarding. Only paired peers can request pre-registered service IDs mapped to loopback targets.
-- No CLI daemon should process inbound commands until signature verification, pairing, expiry checks, replay persistence, and authorized message-type handling are wired together.
+- The authenticated handler library implements signature verification, pairing lookup, expiry checks and replay reservations. The current CLI does not yet instantiate this path, and no business processor is registered. Do not enable inbound commands until a durable idempotent processor, CLI pairing workflow, and crash/failure tests are complete.
 - Never interpret an unverified mail as a CLI command, shell command, file path, or proxy destination.
 
 ## 7. Test requirements
@@ -123,7 +125,7 @@ The payload body is encrypted. The following outer metadata remains visible to m
 - HPKE Base mode does not provide forward secrecy against later compromise of the recipient's long-term private key: previously recorded messages can be decrypted if that key is later exposed. Use strict key protection and rotation; an ephemeral session-key ratchet is out of scope for this first version.
 - Email remains a delayed rendezvous channel, not a real-time data transport. HPKE does not make mailbox delivery fast or guarantee P2P connectivity.
 - The selected profile is classical (X25519/Ed25519); post-quantum migration is a separately versioned future decision, not silently negotiated.
-- This ADR is a protocol decision record and does not replace external security review or cross-platform interoperability testing.
+- The current peer trust/replay/handler prototype passes Go 1.27.5 CI run #49, including race tests. This is code-level evidence only; it does not replace RFC conformance vectors, external security review or cross-platform interoperability testing.
 
 ## References
 

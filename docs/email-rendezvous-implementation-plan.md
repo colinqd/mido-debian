@@ -1,6 +1,6 @@
 # ERCP v1 implementation plan
 
-Status: M0 complete; M1 local transport tests, cursor persistence and runner library pass Go 1.27.5 CI. M2 identity, HPKE/Ed25519 envelope, explicit peer-trust store and durable replay cache are implemented on this branch; the latest trust/replay CI and crash-consistency review remain pending. No real mailbox credentials used and no runtime code deployed.
+Status: M0 and M1 code-level gates pass Go 1.27.5 CI. M2 identity, HPKE/Ed25519 envelope, explicit peer trust, durable replay reservation and authenticated handler library also pass CI run #49. CLI wiring, business-side-effect idempotency, RFC/cross-language conformance and provider interoperability remain open. No real mailbox credentials used and no runtime code deployed.
 Branch: design/signaling-ddns-network-architecture
 Baseline: email-rendezvous-p2p-reverse-access.md and email-rendezvous-protocol-v1.md
 
@@ -26,12 +26,14 @@ The first increment does not attempt P2P networking, arbitrary service forwardin
 - [x] Device identity prototype: Ed25519 signing key + X25519 HPKE recipient key, DeviceID/key fingerprints, private local persistence.
 - [x] ERCP envelope prototype: RFC 9180 HPKE Base profile, Ed25519 signature, RFC 8785 JCS canonicalization, expiry/type/size checks.
 - [x] Explicit peer trust store: pending import, independent fingerprint approval, trusted lookup and revocation.
-- [x] Durable replay cache prototype keyed by sender DeviceID + message ID.
-- [ ] Latest trust/replay commit CI, concurrent access, disk-full/failure recovery and restart tests verified green.
-- [ ] Secure inbox processing transaction / idempotency semantics before wiring the runner into CLI.
+- [x] Durable replay reservation cache keyed by sender DeviceID + message ID, with pending/completed state and restart recovery.
+- [x] Authenticated handler library: untrusted header lookup -> trusted peer lookup -> signature/recipient/expiry verification -> durable replay reservation -> idempotent processor -> completion; email From is ignored.
+- [x] Trust, replay and authenticated-handler tests pass Go 1.27.5 CI run #49, including pending-peer denial, explicit fingerprint approval, revocation, duplicate delivery, processor failure retry and restart recovery.
+- [ ] Disk-full and injected filesystem failure tests, and cross-process locking. Current stores assume one agent process per state directory.
+- [ ] Durable business inbox/side-effect transaction and concrete idempotent processors before enabling the runner from CLI.
+- [ ] CLI pairing and peer-management workflow; the trust APIs exist but the CLI does not yet configure them.
 - [ ] Two-account end-to-end mailbox delivery and provider OAuth interoperability (Gmail, Microsoft 365/Outlook.com, generic IMAP/SMTP).
-- [ ] Cross-language JCS/HPKE fixtures and RFC 9180 vectors; external cryptographic review.
-- [ ] CLI pairing workflow and authenticated message handler; no inbound command execution until these checks are wired and tested.
+- [ ] Cross-language JCS/HPKE fixtures and RFC 9180 vectors; independent cryptographic review.
 
 ## 3. Proposed repository layout
 
@@ -114,9 +116,10 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 - [x] Define security profile in ADR #002: Ed25519, RFC 9180 HPKE Base (X25519/HKDF-SHA256/AES-128-GCM), RFC 8785 JCS.
 - [x] Implement local device identity generation/persistence and signed encrypted envelope prototype.
 - [x] Implement pending/trusted/revoked peer records and durable sender/message-ID replay cache prototypes.
-- [ ] Latest trust/replay code passes CI and restart/failure tests.
+- [x] Trust/replay code and restart/processor-retry tests pass Go 1.27.5 CI run #49.
 - [ ] Pairing approval UX/out-of-band fingerprint workflow and cross-language test vectors.
-- [ ] Integrate verify -> trust -> expiry -> replay -> durable idempotent inbox -> authorized handler as one crash-safe processing path.
+- [x] Authenticated handler library enforces verify -> trust -> recipient/expiry -> replay reservation -> processor -> completion.
+- [ ] Wire a durable idempotent business inbox and the handler/runner into CLI with crash/failure injection.
 
 ### M3 — Presence and session coordination
 - Two test agents exchange presence, request, offer, answer and status messages.
@@ -140,7 +143,7 @@ No real credentials in CI. Initial CI should use a disposable local mail server.
 
 - Confirm handset userspace architecture and available Go toolchain before selecting build target; do not infer solely from phone model.
 - Go baseline 1.27.5 and the prototype IMAP dependency are pinned; re-evaluate the pre-stable go-imap/v2 dependency before production release.
-- Select and document exact HPKE implementation and suite; illustrative primitive list is not a frozen cryptographic specification.
+- Obtain RFC 9180/RFC 8785 conformance evidence and independent review for the frozen prototype profile; do not change suites by peer negotiation.
 - Determine one mailbox per device versus dedicated shared coordination mailbox; per-device accounts are safer for credential isolation.
 - Evaluate whether email-only SDP exchange has acceptable setup latency. If not, retain email for discovery/pairing and add a separate real-time signaling channel.
 - Select a third-party STUN service for testing; STUN is not a relay and cannot guarantee connectivity.
