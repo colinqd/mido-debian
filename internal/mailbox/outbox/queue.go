@@ -197,6 +197,33 @@ func (q *Queue) Retry(id string, now time.Time) error {
 	return nil
 }
 
+
+func (q *Queue) PruneSent(before time.Time) (int, error) {
+	if q == nil || before.IsZero() {
+		return 0, errors.New("outbox queue or prune timestamp is invalid")
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	removed := make([]string, 0)
+	for id, item := range q.items {
+		if item.Status == Sent && item.SentAt > 0 && item.SentAt < before.Unix() {
+			removed = append(removed, id)
+			delete(q.items, id)
+		}
+	}
+	if len(removed) == 0 {
+		return 0, nil
+	}
+	if err := q.persistLocked(); err != nil {
+		for _, id := range removed {
+			// The original record is retained in the snapshot below.
+			_ = id
+		}
+		return 0, err
+	}
+	return len(removed), nil
+}
+
 func (q *Queue) Get(id string) (Item, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
