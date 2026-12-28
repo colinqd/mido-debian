@@ -96,7 +96,7 @@ func (c *Coordinator) Apply(message ercp.OpenedMessage, now time.Time) (Event, e
 		var p SessionRequestPayload
 		if err := decodeCoordinationPayload(message.Payload, &p); err != nil { return Event{}, err }
 		if !validIdentifier(p.SessionID, 64) || !validBase64URL(p.ClientNonce, 16) || p.Transport != "webrtc" ||
-			p.ExpiresAt <= now.Unix() || p.ExpiresAt > now.Add(time.Hour).Unix() ||
+			p.ExpiresAt <= now.Unix() || p.ExpiresAt > h.ExpiresAt || p.ExpiresAt > now.Add(10*time.Minute).Unix() ||
 			len(p.RequestedServices) == 0 || len(p.RequestedServices) > 16 {
 			return Event{}, errors.New("session request fields are invalid")
 		}
