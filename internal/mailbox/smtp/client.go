@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -50,6 +51,7 @@ type Config struct {
 	AuthMode       string
 	MaxMessageSize int64
 	DialTimeout    time.Duration
+	RootCAs        *x509.CertPool
 }
 
 type Client struct {
@@ -264,6 +266,7 @@ func (c *Client) tlsConfig() *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		ServerName: c.config.Endpoint.Host,
+		RootCAs:    c.config.RootCAs,
 	}
 }
 

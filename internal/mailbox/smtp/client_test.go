@@ -1,12 +1,27 @@
 package smtp
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
+	"fmt"
+	"io"
+	"math/big"
+	"mime"
+	"net"
 	"net/mail"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colinqd/mido-debian/internal/config"
 	"github.com/colinqd/mido-debian/internal/mailbox"
@@ -157,5 +172,202 @@ func TestValidSMTPHostRejectsHeaderInjection(t *testing.T) {
 		if !validSMTPHost(host) {
 			t.Fatalf("expected SMTP host %q to be accepted", host)
 		}
+	}
+}
+
+
+func startLocalSMTPServer(t *testing.T) (int, *x509.CertPool, <-chan []byte) {
+	t.Helper()
+
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: "localhost"},
+		NotBefore:             now.Add(-time.Minute),
+		NotAfter:              now.Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:              []string{"localhost"},
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	certificate, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(certPEM) {
+		t.Fatal("failed to add test certificate to root pool")
+	}
+
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{certificate},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = listener.Close()
+	})
+
+	received := make(chan []byte, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		reader := bufio.NewReader(conn)
+		writer := bufio.NewWriter(conn)
+		respond := func(response string) bool {
+			if _, err := io.WriteString(writer, response); err != nil {
+				return false
+			}
+			return writer.Flush() == nil
+		}
+		if !respond("220 localhost ESMTP ready\r\n") {
+			return
+		}
+
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				return
+			}
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			switch strings.ToUpper(fields[0]) {
+			case "EHLO":
+				if !respond("250-localhost\r\n250-AUTH XOAUTH2\r\n250 SIZE 10485760\r\n") {
+					return
+				}
+			case "AUTH":
+				if len(fields) != 3 || strings.ToUpper(fields[1]) != "XOAUTH2" {
+					_ = respond("535 5.7.8 invalid authentication\r\n")
+					return
+				}
+				value, err := base64.StdEncoding.DecodeString(fields[2])
+				expected := []byte("user=device@example.invalid\x01auth=Bearer local-access-token\x01\x01")
+				if err != nil || !bytes.Equal(value, expected) {
+					_ = respond("535 5.7.8 invalid authentication\r\n")
+					return
+				}
+				if !respond("235 2.7.0 authentication successful\r\n") {
+					return
+				}
+			case "MAIL", "RCPT":
+				if !respond("250 2.1.0 accepted\r\n") {
+					return
+				}
+			case "DATA":
+				if !respond("354 end with <CRLF>.<CRLF>\r\n") {
+					return
+				}
+				var data bytes.Buffer
+				for {
+					dataLine, err := reader.ReadString('\n')
+					if err != nil {
+						return
+					}
+					if dataLine == ".\r\n" {
+						break
+					}
+					if strings.HasPrefix(dataLine, "..") {
+						dataLine = dataLine[1:]
+					}
+					data.WriteString(dataLine)
+				}
+				received <- data.Bytes()
+				if !respond("250 2.0.0 message accepted\r\n") {
+					return
+				}
+			case "QUIT":
+				_ = respond("221 2.0.0 goodbye\r\n")
+				return
+			default:
+				if !respond("500 5.5.1 command not recognized\r\n") {
+					return
+				}
+			}
+		}
+	}()
+
+	return listener.Addr().(*net.TCPAddr).Port, roots, received
+}
+
+func TestSMTPSendIntegrationImplicitTLSAndXOAUTH2(t *testing.T) {
+	port, roots, received := startLocalSMTPServer(t)
+	client, err := New(Config{
+		Endpoint: config.ServerEndpoint{
+			Host:    "localhost",
+			Port:    port,
+			TLSMode: "implicit",
+		},
+		Address:        "device@example.invalid",
+		Username:       "device@example.invalid",
+		AuthMode:       "oauth2",
+		MaxMessageSize: 4096,
+		RootCAs:        roots,
+	}, SecretFunc(func(context.Context) (string, error) {
+		return "local-access-token", nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body := []byte("{\"protocol\":\"mido-ercp\",\"version\":1,\"message_id\":\"smtp-local-test\"}")
+	err = client.Send(context.Background(), mailbox.OutboundMessage{
+		To:          "peer@example.invalid",
+		ContentType: ERCPContentType,
+		Subject:     "local ERCP test",
+		Body:        body,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case raw := <-received:
+		message, err := mail.ReadMessage(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		contentType, _, err := mime.ParseMediaType(message.Header.Get("Content-Type"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if contentType != ERCPContentType {
+			t.Fatalf("Content-Type = %q", contentType)
+		}
+		decoded, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, message.Body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(decoded, body) {
+			t.Fatalf("SMTP body = %q, want %q", decoded, body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("SMTP server did not receive DATA payload")
 	}
 }
