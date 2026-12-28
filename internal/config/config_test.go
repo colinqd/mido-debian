@@ -144,7 +144,6 @@ func TestRejectsRelativeStateDirectory(t *testing.T) {
 	}
 }
 
-
 func TestValidatesPeerMailboxAddressMapping(t *testing.T) {
 	deviceID := "mido1-" + strings.Repeat("a", 52)
 	body := strings.Replace(validConfig,
