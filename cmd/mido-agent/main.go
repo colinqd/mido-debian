@@ -313,7 +313,6 @@ func printUsage(output io.Writer) {
 		"approval requires an independently verified fingerprint. Mail does not approve peers.")
 }
 
-
 func runSession(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "session requires list, approve, reject, or close")
