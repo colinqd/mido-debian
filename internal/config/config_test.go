@@ -137,7 +137,6 @@ func TestRejectsUnsafeServiceTargetMappings(t *testing.T) {
 	}
 }
 
-
 func TestRejectsRelativeStateDirectory(t *testing.T) {
 	body := strings.Replace(validConfig, `"/var/lib/mido-agent"`, `"var/lib/mido-agent"`, 1)
 	if _, err := Load(writeConfig(t, body)); err == nil {
