@@ -52,6 +52,14 @@ The CLI provides local key and peer administration only; it does not start the m
 
 \`mido-agent peer approve --state-dir /var/lib/mido-agent --device-id DEVICE_ID --fingerprint FINGERPRINT\` approves only on an exact fingerprint match. \`peer list\` and \`peer revoke\` inspect and revoke local trust records. No mail can approve or revoke a peer.
 
+### M3 — Session coordination prototype
+
+- [x] Durable presence and session metadata store with strict JCS JSON, atomic replacement, 0700/0600 permissions, record limits and SDP digest-only persistence.
+- [x] Authenticated coordinator accepts only verified OpenedMessage values; local authorization is the only path from REQUESTED to AUTHORIZED, and approved services must be a subset of the request and local loopback allowlist.
+- [x] Session request idempotency, offer/answer sequencing, close transitions, remote status as advisory only, and tests for wrong peer, unapproved service, duplicate properties and SDP credential non-persistence.
+- [ ] Wire coordinator to a durable local business processor and CLI session approval/rejection commands; keep remote action execution disabled.
+- [ ] Cross-language signaling vectors, crash/disk failure injection, two-process locking policy and WebRTC P2P integration.
+
 ## 3. Proposed repository layout
 
 cmd/mido-agent/              CLI entry point
