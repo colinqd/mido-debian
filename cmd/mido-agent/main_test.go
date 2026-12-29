@@ -428,7 +428,7 @@ func writeTestConfig(t *testing.T) string {
 
 func TestQueueSessionStatusRequiresTrustedConfiguredPeer(t *testing.T) {
 	stateDir := t.TempDir()
-	_, err = identity.LoadOrCreate(stateDir)
+	_, err := identity.LoadOrCreate(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
