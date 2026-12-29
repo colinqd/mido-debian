@@ -433,9 +433,9 @@ func runSession(args []string, stdout, stderr io.Writer) int {
 		}
 		notification, notifyErr := queueSessionStatus(cfg, *stateDir, record.PeerDeviceID, record.SessionID, "authorized", now)
 		if notifyErr != nil {
-			fmt.Fprintf(stderr, "session authorized locally; peer notification failed: %v\\n", notifyErr)
+			fmt.Fprintf(stderr, "session authorized locally; peer notification failed: %v\n", notifyErr)
 		} else {
-			fmt.Fprintf(stderr, "peer notification: %s\\n", notification)
+			fmt.Fprintf(stderr, "peer notification: %s\n", notification)
 		}
 		return writeJSONResult(stdout, stderr, record, "write session result")
 	case "reject":
