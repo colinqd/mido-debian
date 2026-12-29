@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colinqd/mido-debian/internal/config"
 	"github.com/colinqd/mido-debian/internal/identity"
+	mailoutbox "github.com/colinqd/mido-debian/internal/mailbox/outbox"
 	sessioncoord "github.com/colinqd/mido-debian/internal/session"
 	"github.com/colinqd/mido-debian/internal/trust"
 )
@@ -422,4 +424,50 @@ func writeTestConfig(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+
+func TestQueueSessionStatusRequiresTrustedConfiguredPeer(t *testing.T) {
+	stateDir := t.TempDir()
+	local, err := identity.LoadOrCreate(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := identity.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peers, err := trust.New(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := peers.ImportPending(peer.PublicBundle(), time.Now().UTC().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := peers.Approve(peer.PublicBundle().DeviceID, fingerprint, time.Now().UTC().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	_ = local
+
+	now := time.Now().UTC().Truncate(time.Second)
+	cfg := config.Config{}
+	status, err := queueSessionStatus(cfg, stateDir, peer.PublicBundle().DeviceID, "session-1", "authorized", now)
+	if err != nil || status != "not-configured" {
+		t.Fatalf("missing mapping result=%q err=%v", status, err)
+	}
+
+	cfg.Mailbox.PeerMailboxes = []config.PeerMailbox{{DeviceID: peer.PublicBundle().DeviceID, Address: "peer@example.com"}}
+	status, err = queueSessionStatus(cfg, stateDir, peer.PublicBundle().DeviceID, "session-1", "authorized", now)
+	if err != nil || !strings.HasPrefix(status, "queued:") {
+		t.Fatalf("configured mapping result=%q err=%v", status, err)
+	}
+	queue, err := mailoutbox.New(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := queue.List()
+	if len(items) != 1 || items[0].Message.To != "peer@example.com" || items[0].Message.Subject != "MIDO-ERCP-v1-status" {
+		t.Fatalf("unexpected status outbox items: %+v", items)
+	}
 }
