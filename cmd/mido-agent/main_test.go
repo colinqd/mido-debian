@@ -426,10 +426,9 @@ func writeTestConfig(t *testing.T) string {
 	return path
 }
 
-
 func TestQueueSessionStatusRequiresTrustedConfiguredPeer(t *testing.T) {
 	stateDir := t.TempDir()
-	local, err := identity.LoadOrCreate(stateDir)
+	_, err = identity.LoadOrCreate(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,8 +447,6 @@ func TestQueueSessionStatusRequiresTrustedConfiguredPeer(t *testing.T) {
 	if err := peers.Approve(peer.PublicBundle().DeviceID, fingerprint, time.Now().UTC().Unix()); err != nil {
 		t.Fatal(err)
 	}
-	_ = local
-
 	now := time.Now().UTC().Truncate(time.Second)
 	cfg := config.Config{}
 	status, err := queueSessionStatus(cfg, stateDir, peer.PublicBundle().DeviceID, "session-1", "authorized", now)
