@@ -461,7 +461,6 @@ func runSession(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-
 func queueSessionStatus(cfg config.Config, stateDir, peerDeviceID, sessionID, status string, now time.Time) (string, error) {
 	var recipientAddress string
 	for _, peer := range cfg.Mailbox.PeerMailboxes {
