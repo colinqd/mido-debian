@@ -384,12 +384,13 @@ func runSession(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var allowed []string
+	var cfg config.Config
 	if action == "approve" {
 		if *services == "" || *reason != "" {
 			fmt.Fprintln(stderr, "session approve requires --services and does not accept --reason")
 			return 2
 		}
-		cfg, err := config.Load(*configPath)
+		cfg, err = config.Load(*configPath)
 		if err != nil {
 			fmt.Fprintln(stderr, "load session approval configuration:", err)
 			return 2
@@ -430,6 +431,12 @@ func runSession(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "authorize session:", err)
 			return 1
 		}
+		notification, notifyErr := queueSessionStatus(cfg, *stateDir, record.PeerDeviceID, record.SessionID, "authorized", now)
+		if notifyErr != nil {
+			fmt.Fprintf(stderr, "session authorized locally; peer notification failed: %v\\n", notifyErr)
+		} else {
+			fmt.Fprintf(stderr, "peer notification: %s\\n", notification)
+		}
 		return writeJSONResult(stdout, stderr, record, "write session result")
 	case "reject":
 		record, err := coordinator.Reject(*sessionID, *reason, now)
@@ -452,6 +459,42 @@ func runSession(args []string, stdout, stderr io.Writer) int {
 		return writeJSONResult(stdout, stderr, record, "write session result")
 	}
 	return 2
+}
+
+
+func queueSessionStatus(cfg config.Config, stateDir, peerDeviceID, sessionID, status string, now time.Time) (string, error) {
+	var recipientAddress string
+	for _, peer := range cfg.Mailbox.PeerMailboxes {
+		if peer.DeviceID == peerDeviceID {
+			recipientAddress = peer.Address
+			break
+		}
+	}
+	if recipientAddress == "" {
+		return "not-configured", nil
+	}
+	peers, err := trust.New(stateDir)
+	if err != nil {
+		return "", fmt.Errorf("open peer trust store: %w", err)
+	}
+	recipient, err := peers.GetTrusted(peerDeviceID)
+	if err != nil {
+		return "", fmt.Errorf("load trusted peer bundle: %w", err)
+	}
+	sender, err := identity.Load(stateDir)
+	if err != nil {
+		return "", fmt.Errorf("load local identity: %w", err)
+	}
+	queue, err := mailoutbox.New(stateDir)
+	if err != nil {
+		return "", fmt.Errorf("open durable outbox: %w", err)
+	}
+	messageID, err := outbound.EnqueueEnvelope(context.Background(), queue, sender, recipient, recipientAddress,
+		"status", sessioncoord.StatusPayload{SessionID: sessionID, Status: status}, now, 5*time.Minute)
+	if err != nil {
+		return "", err
+	}
+	return "queued:" + messageID, nil
 }
 
 func writeJSONResult(stdout, stderr io.Writer, value any, operation string) int {
